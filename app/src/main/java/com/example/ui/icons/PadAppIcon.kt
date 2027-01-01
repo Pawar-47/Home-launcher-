@@ -3,7 +3,6 @@ package com.example.ui.icons
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.drawable.Drawable
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,13 +13,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -28,7 +31,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,18 +49,31 @@ fun PadAppIcon(
     calendarDay: String = "29",
     calendarWeekday: String = "Tue"
 ) {
-    // True Apple continuous superellipse squircle (n ≈ 4.55)
-    val shadowModifier = if (showShadow) {
+    // Only apply hardware shadow on full-size icons; skip on tiny thumbnails to cut GPU overdraw
+    val applyShadow = showShadow && size >= 36.dp
+    val shadowModifier = if (applyShadow) {
         modifier
             .shadow(
-                elevation = (size.value * 0.13f).coerceAtLeast(3.5f).dp,
+                elevation = (size.value * 0.11f).coerceIn(3f, 8f).dp,
                 shape = PadSquircleShape,
-                ambientColor = Color(0x66000000),
-                spotColor = Color(0x90000000)
+                ambientColor = Color(0x55000000),
+                spotColor = Color(0x78000000)
             )
             .clip(PadSquircleShape)
     } else {
         modifier.clip(PadSquircleShape)
+    }
+
+    val density = LocalDensity.current
+    // Quantize cache resolution buckets so slight orientation sizing changes reuse sharp cached bitmaps
+    val bucketPx = remember(size, density) {
+        val raw = with(density) { size.toPx() }
+        when {
+            raw <= 72f -> 72
+            raw <= 144f -> 144
+            raw <= 216f -> 216
+            else -> 256
+        }
     }
 
     BoxWithConstraints(
@@ -70,54 +85,37 @@ fun PadAppIcon(
         } else {
             size
         }
+
         if (style == IconStyle.ANDROID_APP && drawableIcon != null) {
-            val bitmap = remember(drawableIcon) { drawableToBitmap(drawableIcon) }
+            val bitmap = remember(drawableIcon, bucketPx) {
+                val key = "drw_${System.identityHashCode(drawableIcon)}_$bucketPx"
+                PadIconBitmapCache.get(key) ?: drawableToBitmap(drawableIcon, bucketPx)
+                    .asImageBitmap()
+                    .also { PadIconBitmapCache.put(key, it) }
+            }
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = bitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawOpticalGlassRim(isLightBase = false)
-            }
         } else {
-            val needsOffscreenBlend = style == IconStyle.PHOTOS || style == IconStyle.GOOGLE
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (needsOffscreenBlend) {
-                            Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        } else {
-                            Modifier
-                        }
-                    )
-            ) {
-                when (style) {
-                    IconStyle.FACETIME -> drawFaceTimeIcon()
-                    IconStyle.FILES -> drawFilesIcon()
-                    IconStyle.REMINDERS -> drawRemindersIcon()
-                    IconStyle.MAPS -> drawMapsIcon()
-                    IconStyle.HOME -> drawHomeIcon()
-                    IconStyle.CAMERA -> drawCameraIcon()
-                    IconStyle.APP_STORE -> drawAppStoreIcon()
-                    IconStyle.BOOKS -> drawBooksIcon()
-                    IconStyle.PODCASTS -> drawPodcastsIcon()
-                    IconStyle.TV -> drawTvIcon()
-                    IconStyle.NEWS -> drawNewsIcon()
-                    IconStyle.SETTINGS -> drawSettingsIcon()
-                    IconStyle.MESSAGES -> drawMessagesIcon()
-                    IconStyle.SAFARI -> drawSafariIcon()
-                    IconStyle.MAIL -> drawMailIcon()
-                    IconStyle.PHOTOS -> drawPhotosIcon()
-                    IconStyle.MUSIC -> drawMusicIcon()
-                    IconStyle.APP_LIBRARY -> drawAppLibraryIcon()
-                    else -> drawSecondaryIcon(style, calendarDay, calendarWeekday)
-                }
-                // Universal iPadOS curved meniscus specular sheen + dual-bevel glass rim
-                drawOpticalGlassRim(isLightBase = style in lightBaseStyles)
+            val iconBitmap = remember(style, bucketPx, density) {
+                val cacheKey = "vec_${style.name}_$bucketPx"
+                PadIconBitmapCache.get(cacheKey) ?: renderVectorIconToBitmap(
+                    style = style,
+                    pxSize = bucketPx,
+                    density = density,
+                    calendarDay = calendarDay,
+                    calendarWeekday = calendarWeekday
+                ).also { PadIconBitmapCache.put(cacheKey, it) }
             }
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
             if (style == IconStyle.CALENDAR_29 || style == IconStyle.CALENDAR_ALT ||
                 style == IconStyle.TV || style == IconStyle.NETFLIX ||
                 style == IconStyle.DISNEY_PLUS || style == IconStyle.X_SOCIAL ||
@@ -127,6 +125,48 @@ fun PadAppIcon(
             }
         }
     }
+}
+
+private fun renderVectorIconToBitmap(
+    style: IconStyle,
+    pxSize: Int,
+    density: androidx.compose.ui.unit.Density,
+    calendarDay: String,
+    calendarWeekday: String
+): ImageBitmap {
+    val bmp = ImageBitmap(pxSize, pxSize)
+    val canvas = ComposeCanvas(bmp)
+    val drawScope = CanvasDrawScope()
+    drawScope.draw(
+        density = density,
+        layoutDirection = LayoutDirection.Ltr,
+        canvas = canvas,
+        size = Size(pxSize.toFloat(), pxSize.toFloat())
+    ) {
+        when (style) {
+            IconStyle.FACETIME -> drawFaceTimeIcon()
+            IconStyle.FILES -> drawFilesIcon()
+            IconStyle.REMINDERS -> drawRemindersIcon()
+            IconStyle.MAPS -> drawMapsIcon()
+            IconStyle.HOME -> drawHomeIcon()
+            IconStyle.CAMERA -> drawCameraIcon()
+            IconStyle.APP_STORE -> drawAppStoreIcon()
+            IconStyle.BOOKS -> drawBooksIcon()
+            IconStyle.PODCASTS -> drawPodcastsIcon()
+            IconStyle.TV -> drawTvIcon()
+            IconStyle.NEWS -> drawNewsIcon()
+            IconStyle.SETTINGS -> drawSettingsIcon()
+            IconStyle.MESSAGES -> drawMessagesIcon()
+            IconStyle.SAFARI -> drawSafariIcon()
+            IconStyle.MAIL -> drawMailIcon()
+            IconStyle.PHOTOS -> drawPhotosIcon()
+            IconStyle.MUSIC -> drawMusicIcon()
+            IconStyle.APP_LIBRARY -> drawAppLibraryIcon()
+            else -> drawSecondaryIcon(style, calendarDay, calendarWeekday)
+        }
+        drawOpticalGlassRim(isLightBase = style in lightBaseStyles)
+    }
+    return bmp
 }
 
 private val lightBaseStyles = setOf(
@@ -146,10 +186,9 @@ private val lightBaseStyles = setOf(
     IconStyle.NOTES
 )
 
-private fun drawableToBitmap(drawable: Drawable): Bitmap {
-    val w = drawable.intrinsicWidth.coerceAtLeast(128)
-    val h = drawable.intrinsicHeight.coerceAtLeast(128)
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+private fun drawableToBitmap(drawable: Drawable, targetPx: Int): Bitmap {
+    val size = targetPx.coerceIn(72, 256)
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bmp)
     drawable.setBounds(0, 0, canvas.width, canvas.height)
     drawable.draw(canvas)

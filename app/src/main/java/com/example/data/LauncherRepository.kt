@@ -224,12 +224,12 @@ class LauncherRepository(private val context: Context) {
             openSystemSettings(Settings.ACTION_SETTINGS)
     }
 
-    fun readBatteryPercent(): Int {
+    fun readBatteryPercent(): Int = runCatching {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        return if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(1, 100) else 100
-    }
+        if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(1, 100) else 100
+    }.getOrDefault(100)
 
     fun readMediaVolume(): Float {
         return runCatching {

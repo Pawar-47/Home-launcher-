@@ -11,14 +11,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -94,6 +99,10 @@ fun AppLibraryScreen(
         state.allApps.filter { it.iconStyle != IconStyle.APP_LIBRARY }
     }
 
+    val folderAppsByCategory = remember(allLibraryApps) {
+        AppCategory.entries.associateWith { cat -> resolveFolderApps(cat, allLibraryApps) }
+    }
+
     val searchResults = remember(allLibraryApps, state.searchQuery, state.selectedIndexLetter) {
         when {
             state.searchQuery.isNotBlank() -> {
@@ -118,13 +127,22 @@ fun AppLibraryScreen(
             .background(Color(0x4D0C1428))
     ) {
         val isWide = maxWidth >= 600.dp
+        val isLargeTablet = maxWidth >= 1100.dp
+        val isCompactHeight = maxHeight < 500.dp
         val folderColumns = if (isWide) 4 else 2
-        val maxContentWidth = if (isWide) 920.dp else 540.dp
+        val maxContentWidth = when {
+            isLargeTablet -> 1160.dp
+            isWide -> 940.dp
+            else -> 540.dp
+        }
+        val safeInsets = WindowInsets.navigationBars
+            .union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.navigationBars),
+                .windowInsetsPadding(safeInsets),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             LauncherActionBar(
@@ -136,10 +154,11 @@ fun AppLibraryScreen(
                 onSettingsTap = onOpenLauncherSettings,
                 onAddWidgetTap = {},
                 onToggleLargeIcons = {},
-                onDoneEditTap = {}
+                onDoneEditTap = {},
+                compactHeight = isCompactHeight
             )
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
 
             // Frosted Search Apps pill bar matching screenshot (centered placeholder when empty)
             Box(
@@ -147,7 +166,7 @@ fun AppLibraryScreen(
                     .fillMaxWidth()
                     .widthIn(max = if (isWide) 620.dp else 440.dp)
                     .padding(horizontal = 24.dp)
-                    .height(48.dp)
+                    .height(if (isCompactHeight) 42.dp else 48.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(FrostWhiteSearch)
                     .border(1.dp, FrostWhiteBorderSubtle, RoundedCornerShape(24.dp))
@@ -214,7 +233,7 @@ fun AppLibraryScreen(
                 }
             }
 
-            Spacer(Modifier.height(if (isWide) 18.dp else 14.dp))
+            Spacer(Modifier.height(if (isCompactHeight) 8.dp else if (isWide) 18.dp else 14.dp))
 
             // Main content area with A–Z index strip on right edge
             Box(
@@ -248,7 +267,7 @@ fun AppLibraryScreen(
                             .verticalScroll(rememberScrollState())
                             .padding(start = if (isWide) 42.dp else 16.dp, end = if (isWide) 50.dp else 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(if (isWide) 18.dp else 12.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else if (isWide) 18.dp else 12.dp)
                     ) {
                         val categories = AppCategory.entries
                         categories.chunked(folderColumns).forEach { rowCats ->
@@ -256,10 +275,10 @@ fun AppLibraryScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = maxContentWidth),
-                                horizontalArrangement = Arrangement.spacedBy(if (isWide) 22.dp else 14.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 12.dp else if (isWide) 22.dp else 14.dp)
                             ) {
                                 rowCats.forEach { cat ->
-                                    val folderApps = resolveFolderApps(cat, allLibraryApps)
+                                    val folderApps = folderAppsByCategory[cat].orEmpty()
                                     CategoryFolderCard(
                                         category = cat,
                                         apps = folderApps,
@@ -282,6 +301,7 @@ fun AppLibraryScreen(
                 // Vertical A–Z quick-jump index strip on the right edge
                 AlphabetIndexStrip(
                     selectedLetter = state.selectedIndexLetter,
+                    compactHeight = isCompactHeight,
                     onLetterClick = onIndexLetterClick,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -296,7 +316,7 @@ fun AppLibraryScreen(
     // Expanded folder sheet
     val expanded = state.expandedCategory
     if (expanded != null) {
-        val folderApps = resolveFolderApps(expanded, allLibraryApps)
+        val folderApps = folderAppsByCategory[expanded].orEmpty()
         ExpandedCategoryDialog(
             category = expanded,
             apps = folderApps,
@@ -398,11 +418,16 @@ private fun CategoryFolderCard(
 @Composable
 private fun AlphabetIndexStrip(
     selectedLetter: String?,
+    compactHeight: Boolean,
     onLetterClick: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val letters = remember {
-        ('A'..'Z').map { it.toString() } + "#"
+    val letters = remember(compactHeight) {
+        if (compactHeight) {
+            listOf("A", "D", "G", "J", "M", "P", "S", "V", "Z", "#")
+        } else {
+            ('A'..'Z').map { it.toString() } + "#"
+        }
     }
     Column(
         modifier = modifier.fillMaxHeight(),
@@ -565,10 +590,10 @@ private fun ExpandedCategoryDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Adaptive(minSize = 76.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(260.dp),
+                        .heightIn(min = 120.dp, max = 300.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {

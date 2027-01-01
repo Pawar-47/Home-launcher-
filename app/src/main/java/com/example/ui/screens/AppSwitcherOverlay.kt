@@ -15,14 +15,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -96,13 +100,25 @@ fun AppSwitcherOverlay(
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onDismiss
             )
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .windowInsetsPadding(
+                WindowInsets.statusBars
+                    .union(WindowInsets.navigationBars)
+                    .union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+            )
             .testTag("app_switcher_overlay")
     ) {
-        val isWide = maxWidth >= 600.dp
-        val cardWidth = if (isWide) 250.dp else 230.dp
-        val cardHeight = if (isWide) 265.dp else 270.dp
+        val isLargeTablet = maxWidth >= 960.dp && maxHeight >= 600.dp
+        val cardHeight = if (isLargeTablet) {
+            (maxHeight * 0.56f).coerceIn(280.dp, 380.dp)
+        } else {
+            (maxHeight * 0.58f).coerceIn(155.dp, 310.dp)
+        }
+        val cardWidth = if (isLargeTablet) {
+            (cardHeight * 0.85f).coerceIn(250.dp, 320.dp)
+        } else {
+            (cardHeight * 0.88f).coerceIn(175.dp, 280.dp)
+        }
 
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -407,16 +423,20 @@ private fun NotesPreviewCardContent(
 
 @Composable
 private fun PhotosPreviewCardContent() {
-    val images = listOf(
-        R.drawable.img_photo_mountain_lake,
-        R.drawable.img_photo_valley_sunset,
-        R.drawable.img_photo_coastal_cliff
-    )
-    val matrices = listOf(
-        ColorMatrix().apply { setToSaturation(1.1f) },
-        ColorMatrix().apply { setToSaturation(0.85f) },
-        ColorMatrix().apply { setToSaturation(1.25f) }
-    )
+    val images = remember {
+        listOf(
+            R.drawable.img_photo_mountain_lake,
+            R.drawable.img_photo_valley_sunset,
+            R.drawable.img_photo_coastal_cliff
+        )
+    }
+    val matrices = remember {
+        listOf(
+            ColorMatrix().apply { setToSaturation(1.1f) },
+            ColorMatrix().apply { setToSaturation(0.85f) },
+            ColorMatrix().apply { setToSaturation(1.25f) }
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()

@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -26,8 +29,10 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.Bluetooth
@@ -108,33 +113,49 @@ fun ControlCenterOverlay(
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onDismiss
             )
-            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .windowInsetsPadding(
+                WindowInsets.statusBars
+                    .union(WindowInsets.navigationBars)
+                    .union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("control_center_overlay")
     ) {
         val isCompact = maxWidth < 400.dp
-        val ccBtnSize = if (isCompact) 48.dp else 54.dp
+        val isCompactHeight = maxHeight < 500.dp
+        val isLargeTablet = maxWidth >= 960.dp
+        val ccBtnSize = if (isCompact || isCompactHeight) 48.dp else if (isLargeTablet) 56.dp else 54.dp
+        val tileGap = if (isCompactHeight) 8.dp else 12.dp
+        val topRowH = when {
+            isCompactHeight -> 124.dp
+            isCompact -> 144.dp
+            isLargeTablet -> 166.dp
+            else -> 158.dp
+        }
+        val pillRowH = if (isCompactHeight) 54.dp else if (isLargeTablet) 70.dp else 66.dp
 
-        // Right-aligned Control Center cluster (responsive width prevents overflow on phones!)
+        // Right-aligned Control Center cluster (responsive width + vertical scroll safety on landscape phones)
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 8.dp)
-                .widthIn(max = 368.dp)
+                .padding(top = if (isCompactHeight) 2.dp else 8.dp)
+                .widthIn(max = if (isLargeTablet) 400.dp else 368.dp)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
                     onClick = {}
                 ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(tileGap)
         ) {
             // Top Row: 2x2 Connectivity Tile + Now Playing Card
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isCompact) 144.dp else 158.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .height(topRowH),
+                horizontalArrangement = Arrangement.spacedBy(tileGap)
             ) {
                 // 2x2 Connectivity Tile
                 Box(
@@ -144,7 +165,7 @@ fun ControlCenterOverlay(
                         .clip(RoundedCornerShape(26.dp))
                         .background(ControlTileDark)
                         .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(26.dp))
-                        .padding(if (isCompact) 12.dp else 14.dp)
+                        .padding(if (isCompactHeight) 10.dp else if (isCompact) 12.dp else 14.dp)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -269,8 +290,8 @@ fun ControlCenterOverlay(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(66.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .height(pillRowH),
+                horizontalArrangement = Arrangement.spacedBy(tileGap)
             ) {
                 ControlPillSlider(
                     value = state.brightness,
@@ -300,7 +321,7 @@ fun ControlCenterOverlay(
                     active = false,
                     onClick = onOpenCamera,
                     testTag = "cc_camera",
-                    modifier = Modifier.size(66.dp)
+                    modifier = Modifier.size(pillRowH)
                 )
             }
 
@@ -308,8 +329,8 @@ fun ControlCenterOverlay(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(66.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .height(pillRowH),
+                horizontalArrangement = Arrangement.spacedBy(tileGap)
             ) {
                 ControlToggleTile(
                     icon = if (state.rotationLocked) Icons.Rounded.ScreenLockRotation else Icons.Rounded.ScreenRotation,

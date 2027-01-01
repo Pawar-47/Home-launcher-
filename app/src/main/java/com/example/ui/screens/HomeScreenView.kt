@@ -18,13 +18,22 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,16 +105,26 @@ fun HomeScreenView(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
     val scope = rememberCoroutineScope()
 
-    val jiggleTransition = rememberInfiniteTransition(label = "jiggle")
-    val jiggleAngle by jiggleTransition.animateFloat(
-        initialValue = -1.2f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(145, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "jiggleAngle"
-    )
+    // Only run the infinite jiggle transition while actually in Edit Mode (0 CPU/GPU idle overhead!)
+    val jiggleAngleState = if (state.isEditMode) {
+        val jiggleTransition = rememberInfiniteTransition(label = "jiggle")
+        jiggleTransition.animateFloat(
+            initialValue = -1.2f,
+            targetValue = 1.2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(145, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "jiggleAngle"
+        )
+    } else {
+        null
+    }
+    val jiggleAngleProvider: () -> Float = { jiggleAngleState?.value ?: 0f }
+
+    val sideCutoutInsets = WindowInsets.displayCutout
+        .union(WindowInsets.navigationBars)
+        .only(WindowInsetsSides.Horizontal)
 
     BoxWithConstraints(
         modifier = modifier
@@ -121,22 +141,231 @@ fun HomeScreenView(
                 )
             }
     ) {
-        val isTabletWide = maxWidth >= 600.dp
-        val gridColumns = if (isTabletWide) 6 else 4
-        val widgetColumns = if (isTabletWide) 4 else 2
-        val baseIconSize = if (isTabletWide) 62.dp else 54.dp
-        val iconSize = if (state.largeIconsMode) baseIconSize + 10.dp else baseIconSize
-        val maxContentWidth = if (isTabletWide) 980.dp else 560.dp
-        val horizontalPad = if (isTabletWide) 36.dp else 16.dp
-        val widgetGap = if (isTabletWide) 16.dp else 12.dp
-        val availableWidgetRow = (minOf(maxWidth, maxContentWidth) - horizontalPad * 2).coerceAtLeast(240.dp)
-        val unitWidgetHeight = ((availableWidgetRow - widgetGap * (widgetColumns - 1)) / widgetColumns)
-            .coerceIn(112.dp, 168.dp)
+        val isLandscape = maxWidth > maxHeight
+        val isCompactHeight = maxHeight < 520.dp
+        val isTablet = minOf(maxWidth, maxHeight) >= 600.dp
+        val isLargeTablet = isTablet && maxWidth >= 1200.dp
 
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        val gridColumns = when {
+            isLandscape && maxWidth >= 680.dp -> 6
+            isTablet && maxWidth >= 720.dp -> 6
+            isTablet -> 5
+            isLandscape -> 6
+            else -> 4
+        }
+        val widgetColumns = when {
+            maxWidth >= 680.dp -> 4
+            else -> 2
+        }
+        val maxContentWidth = when {
+            isLargeTablet -> 1280.dp
+            isTablet && isLandscape -> 1200.dp
+            isTablet -> 960.dp
+            isLandscape -> 860.dp
+            else -> 560.dp
+        }
+        val horizontalPad = when {
+            isCompactHeight -> 18.dp
+            isLargeTablet -> 40.dp
+            isTablet && isLandscape -> 32.dp
+            isTablet -> 28.dp
+            else -> 16.dp
+        }
+        val widgetGap = when {
+            isCompactHeight -> 10.dp
+            isLargeTablet -> 20.dp
+            isTablet && isLandscape -> 18.dp
+            isTablet -> 16.dp
+            else -> 12.dp
+        }
+        val sectionGap = when {
+            isCompactHeight -> 10.dp
+            isLargeTablet -> 24.dp
+            isTablet -> 20.dp
+            else -> 14.dp
+        }
+        val rowGap = when {
+            isCompactHeight -> 10.dp
+            isLargeTablet -> 22.dp
+            isTablet && state.largeIconsMode -> 18.dp
+            isTablet -> 20.dp
+            state.largeIconsMode -> 14.dp
+            else -> 16.dp
+        }
+
+        val availableContentW = (minOf(maxWidth, maxContentWidth) - horizontalPad * 2).coerceAtLeast(240.dp)
+        val widthBasedWidgetH = (availableContentW - widgetGap * (widgetColumns - 1)) / widgetColumns
+        val heightBasedWidgetCap = when {
+            isCompactHeight -> (maxHeight * 0.28f).coerceIn(88.dp, 118.dp)
+            isLargeTablet -> (maxHeight * 0.25f).coerceIn(165.dp, 212.dp)
+            isTablet && isLandscape -> (maxHeight * 0.27f).coerceIn(155.dp, 200.dp)
+            isTablet -> (maxHeight * 0.22f).coerceIn(150.dp, 195.dp)
+            isLandscape -> (maxHeight * 0.26f).coerceIn(116.dp, 156.dp)
+            else -> (maxHeight * 0.21f).coerceIn(124.dp, 164.dp)
+        }
+        val unitWidgetHeight = minOf(widthBasedWidgetH, heightBasedWidgetCap).coerceAtLeast(88.dp)
+
+        val cellWidth = (availableContentW - 8.dp * (gridColumns - 1)) / gridColumns
+        val maxIconByHeight = when {
+            isCompactHeight -> 48.dp
+            isLargeTablet -> 84.dp
+            isTablet -> 76.dp
+            else -> 60.dp
+        }
+        val baseIconSize = minOf(cellWidth * 0.74f, maxIconByHeight).coerceIn(42.dp, 84.dp)
+        val iconSize = if (state.largeIconsMode) (baseIconSize + 8.dp).coerceAtMost(90.dp) else baseIconSize
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .windowInsetsPadding(sideCutoutInsets)
+                ) { pageIndex ->
+                    val appsOnPage = state.pageApps[pageIndex].orEmpty()
+
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .combinedClickable(
+                                onClick = { if (state.isEditMode) onDoneEdit() },
+                                onLongClick = onEmptySpaceLongPress
+                            )
+                    ) {
+                        val pageViewportH = maxHeight
+                        val topPillReserve = when {
+                            state.isEditMode -> 42.dp
+                            isCompactHeight -> 30.dp
+                            else -> 36.dp
+                        }
+                        val appRowCount = ((appsOnPage.size + gridColumns - 1) / gridColumns).coerceAtLeast(1)
+                        val estRowH = iconSize + if (state.largeIconsMode) 12.dp else if (isTablet) 30.dp else 26.dp
+                        val estWidgetsH = if (pageIndex == 0) unitWidgetHeight else 0.dp
+                        val estTotalContentH = topPillReserve + estWidgetsH + estRowH * appRowCount +
+                            (if (pageIndex == 0) sectionGap else 0.dp) +
+                            rowGap * (appRowCount - 1).coerceAtLeast(0)
+                        val spareH = (pageViewportH - estTotalContentH).coerceAtLeast(0.dp)
+
+                        // Distribute spare vertical space comfortably across sections/rows on Page 0
+                        // so icons sit naturally right above the Page Dots & Dock instead of leaving a canyon!
+                        val dynamicRowGap = if (pageIndex == 0 && spareH > 0.dp) {
+                            val share = spareH * (if (isLandscape) 0.28f else 0.14f)
+                            (rowGap + share / appRowCount.coerceAtLeast(1))
+                                .coerceIn(rowGap, if (isCompactHeight) 22.dp else 48.dp)
+                        } else {
+                            rowGap
+                        }
+                        val dynamicSectionGap = if (pageIndex == 0 && spareH > 0.dp) {
+                            val share = spareH * (if (isLandscape) 0.34f else 0.18f)
+                            (sectionGap + share)
+                                .coerceIn(sectionGap, if (isCompactHeight) 24.dp else 56.dp)
+                        } else {
+                            sectionGap
+                        }
+
+                        val balanceSpaceAboveDock = pageIndex == 0 && spareH > 16.dp && !state.isEditMode
+                        val useEvenVerticalBalance = balanceSpaceAboveDock && spareH > 240.dp
+                        val extraTopPad = 0.dp
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = pageViewportH)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = horizontalPad),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = when {
+                                useEvenVerticalBalance -> Arrangement.SpaceEvenly
+                                balanceSpaceAboveDock -> Arrangement.SpaceBetween
+                                else -> Arrangement.spacedBy(dynamicSectionGap)
+                            }
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Spacer(Modifier.height(topPillReserve + extraTopPad))
+                                if (pageIndex == 0) {
+                                    SmartWidgetGridSection(
+                                        widgets = state.widgets,
+                                        columns = widgetColumns,
+                                        gap = widgetGap,
+                                        unitHeight = unitWidgetHeight,
+                                        maxWidth = maxContentWidth,
+                                        state = state,
+                                        jiggleAngleProvider = jiggleAngleProvider,
+                                        onWidgetClick = onWidgetClick,
+                                        onWidgetLongPress = onWidgetLongPress,
+                                        onResizeWidget = onResizeWidget,
+                                        onMoveWidget = onMoveWidget,
+                                        onRemoveWidget = onRemoveWidget
+                                    )
+                                }
+                            }
+
+                            if (!balanceSpaceAboveDock && pageIndex == 0) {
+                                // Spacer already handled by Arrangement.spacedBy
+                            } else if (pageIndex == 0) {
+                                Spacer(Modifier.height(dynamicSectionGap * 0.25f))
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = if (isCompactHeight) 6.dp else 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                AppGridSection(
+                                    apps = appsOnPage,
+                                    columns = gridColumns,
+                                    iconSize = iconSize,
+                                    largeIconsMode = state.largeIconsMode,
+                                    compactHeight = isCompactHeight,
+                                    isTablet = isTablet,
+                                    rowGap = dynamicRowGap,
+                                    maxWidth = maxContentWidth,
+                                    calendarDay = state.timeInfo.dayOfMonth,
+                                    calendarWeekday = state.timeInfo.weekdayShort,
+                                    isEditMode = state.isEditMode,
+                                    swapSourceAppId = state.swapSourceAppId,
+                                    jiggleAngleProvider = jiggleAngleProvider,
+                                    onAppClick = onAppClick,
+                                    onAppLongPress = onAppLongPress,
+                                    onLinkAppClick = onLinkAppClick,
+                                    onRemoveApp = onRemoveAppFromHome
+                                )
+                            }
+                        }
+                    }
+                }
+
+                PageIndicatorDots(
+                    pageCount = pageCount,
+                    currentPage = pagerState.currentPage,
+                    onPageSelected = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+                    onLibraryTap = onOpenAppLibrary,
+                    modifier = Modifier.padding(vertical = if (isCompactHeight) 1.dp else 3.dp)
+                )
+
+                FloatingFrostedDock(
+                    dockApps = state.dockApps,
+                    calendarDay = state.timeInfo.dayOfMonth,
+                    calendarWeekday = state.timeInfo.weekdayShort,
+                    swapSourceAppId = state.swapSourceAppId,
+                    onAppClick = onAppClick,
+                    onAppLongPress = onAppLongPress,
+                    compactHeight = isCompactHeight
+                )
+            }
+
+            // Floating top-right shortcut pill does NOT consume a full 56dp horizontal band
             LauncherActionBar(
                 isEditMode = state.isEditMode,
                 largeIconsMode = state.largeIconsMode,
@@ -146,92 +375,17 @@ fun HomeScreenView(
                 onSettingsTap = onOpenLauncherSettings,
                 onAddWidgetTap = onAddWidget,
                 onToggleLargeIcons = onToggleLargeIcons,
-                onDoneEditTap = onDoneEdit
-            )
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) { pageIndex ->
-                val appsOnPage = state.pageApps[pageIndex].orEmpty()
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .combinedClickable(
-                            onClick = { if (state.isEditMode) onDoneEdit() },
-                            onLongClick = onEmptySpaceLongPress
-                        )
-                        .padding(horizontal = horizontalPad),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isTabletWide) 18.dp else 16.dp)
-                ) {
-                    Spacer(Modifier.height(if (state.isEditMode) 8.dp else 2.dp))
-
-                    if (pageIndex == 0) {
-                        SmartWidgetGridSection(
-                            widgets = state.widgets,
-                            columns = widgetColumns,
-                            gap = widgetGap,
-                            unitHeight = unitWidgetHeight,
-                            maxWidth = maxContentWidth,
-                            state = state,
-                            jiggleAngle = if (state.isEditMode) jiggleAngle * 0.45f else 0f,
-                            onWidgetClick = onWidgetClick,
-                            onWidgetLongPress = onWidgetLongPress,
-                            onResizeWidget = onResizeWidget,
-                            onMoveWidget = onMoveWidget,
-                            onRemoveWidget = onRemoveWidget
-                        )
-                    }
-
-                    AppGridSection(
-                        apps = appsOnPage,
-                        columns = gridColumns,
-                        iconSize = iconSize,
-                        largeIconsMode = state.largeIconsMode,
-                        maxWidth = maxContentWidth,
-                        calendarDay = state.timeInfo.dayOfMonth,
-                        calendarWeekday = state.timeInfo.weekdayShort,
-                        isEditMode = state.isEditMode,
-                        swapSourceAppId = state.swapSourceAppId,
-                        jiggleAngle = if (state.isEditMode) jiggleAngle else 0f,
-                        onAppClick = onAppClick,
-                        onAppLongPress = onAppLongPress,
-                        onLinkAppClick = onLinkAppClick,
-                        onRemoveApp = onRemoveAppFromHome
-                    )
-
-                    Spacer(Modifier.height(6.dp))
-                }
-            }
-
-            PageIndicatorDots(
-                pageCount = pageCount,
-                currentPage = pagerState.currentPage,
-                onPageSelected = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
-                onLibraryTap = onOpenAppLibrary,
-                modifier = Modifier.padding(bottom = 2.dp)
-            )
-
-            FloatingFrostedDock(
-                dockApps = state.dockApps,
-                calendarDay = state.timeInfo.dayOfMonth,
-                calendarWeekday = state.timeInfo.weekdayShort,
-                swapSourceAppId = state.swapSourceAppId,
-                onAppClick = onAppClick,
-                onAppLongPress = onAppLongPress
+                onDoneEditTap = onDoneEdit,
+                compactHeight = isCompactHeight,
+                modifier = Modifier.align(Alignment.TopEnd)
             )
         }
     }
 }
 
 /**
- * Smart row-packing widget grid supporting Small (1x1), Medium (2x1), and Large (2x2)
- * widgets cleanly on both 4-column tablets and 2-column compact phones.
+ * Memoized row-packing widget grid supporting Small (1x1), Medium (2x1), and Large (2x2)
+ * widgets cleanly across phone/tablet portrait and landscape without empty height voids.
  */
 @Composable
 private fun SmartWidgetGridSection(
@@ -241,29 +395,31 @@ private fun SmartWidgetGridSection(
     unitHeight: Dp,
     maxWidth: Dp,
     state: LauncherUiState,
-    jiggleAngle: Float,
+    jiggleAngleProvider: () -> Float,
     onWidgetClick: (WidgetItem) -> Unit,
     onWidgetLongPress: (WidgetItem) -> Unit,
     onResizeWidget: (WidgetItem, WidgetSize) -> Unit,
     onMoveWidget: (String, Int) -> Unit,
     onRemoveWidget: (String) -> Unit
 ) {
-    // Pack widgets greedily into rows respecting column spans
-    val rows = mutableListOf<List<Pair<Int, WidgetItem>>>()
-    var currentRow = mutableListOf<Pair<Int, WidgetItem>>()
-    var usedCols = 0
+    val rows = remember(widgets, columns) {
+        val packed = mutableListOf<List<Pair<Int, WidgetItem>>>()
+        var currentRow = mutableListOf<Pair<Int, WidgetItem>>()
+        var usedCols = 0
 
-    widgets.forEachIndexed { index, widget ->
-        val span = widget.size.colSpan.coerceAtMost(columns)
-        if (usedCols + span > columns && currentRow.isNotEmpty()) {
-            rows.add(currentRow)
-            currentRow = mutableListOf()
-            usedCols = 0
+        widgets.forEachIndexed { index, widget ->
+            val span = widget.size.colSpan.coerceAtMost(columns)
+            if (usedCols + span > columns && currentRow.isNotEmpty()) {
+                packed.add(currentRow)
+                currentRow = mutableListOf()
+                usedCols = 0
+            }
+            currentRow.add(index to widget)
+            usedCols += span
         }
-        currentRow.add(index to widget)
-        usedCols += span
+        if (currentRow.isNotEmpty()) packed.add(currentRow)
+        packed
     }
-    if (currentRow.isNotEmpty()) rows.add(currentRow)
 
     Column(
         modifier = Modifier
@@ -272,17 +428,25 @@ private fun SmartWidgetGridSection(
         verticalArrangement = Arrangement.spacedBy(gap)
     ) {
         rows.forEach { rowPairs ->
-            val maxRowUnits = rowPairs.maxOfOrNull { it.second.size.rowUnits } ?: 1
-            val rowHeight = if (maxRowUnits >= 2) unitHeight * 1.85f + gap else unitHeight
+            val hasLarge = rowPairs.any { it.second.size == WidgetSize.LARGE }
+            val largeHeight = unitHeight * 1.78f + gap
             val totalSpanUsed = rowPairs.sumOf { it.second.size.colSpan.coerceAtMost(columns) }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(gap)
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.Top
             ) {
                 rowPairs.forEach { (globalIdx, widget) ->
                     val span = widget.size.colSpan.coerceAtMost(columns)
                     val sign = if (globalIdx % 2 == 0) 1f else -1f
+                    // Stretch adjacent non-Large widgets slightly when sharing a row with a Large widget
+                    // so the row feels balanced rather than leaving a harsh empty void underneath
+                    val cardH = when {
+                        widget.size == WidgetSize.LARGE -> largeHeight
+                        hasLarge && span == 1 -> largeHeight
+                        else -> unitHeight
+                    }
                     LauncherWidgetCard(
                         widget = widget,
                         timeInfo = state.timeInfo,
@@ -291,7 +455,7 @@ private fun SmartWidgetGridSection(
                         isEditMode = state.isEditMode,
                         canMovePrev = globalIdx > 0,
                         canMoveNext = globalIdx < widgets.lastIndex,
-                        cardHeight = if (widget.size == WidgetSize.LARGE) rowHeight else unitHeight,
+                        cardHeight = cardH,
                         onClick = { onWidgetClick(widget) },
                         onLongPress = { onWidgetLongPress(widget) },
                         onResize = { newSize -> onResizeWidget(widget, newSize) },
@@ -300,7 +464,9 @@ private fun SmartWidgetGridSection(
                         onRemove = { onRemoveWidget(widget.id) },
                         modifier = Modifier
                             .weight(span.toFloat())
-                            .graphicsLayer { rotationZ = jiggleAngle * sign }
+                            .graphicsLayer {
+                                rotationZ = jiggleAngleProvider() * 0.4f * sign
+                            }
                     )
                 }
                 val remaining = (columns - totalSpanUsed).coerceAtLeast(0)
@@ -319,24 +485,29 @@ private fun AppGridSection(
     columns: Int,
     iconSize: Dp,
     largeIconsMode: Boolean,
+    compactHeight: Boolean,
+    isTablet: Boolean,
+    rowGap: Dp,
     maxWidth: Dp,
     calendarDay: String,
     calendarWeekday: String,
     isEditMode: Boolean,
     swapSourceAppId: String?,
-    jiggleAngle: Float,
+    jiggleAngleProvider: () -> Float,
     onAppClick: (LauncherApp) -> Unit,
     onAppLongPress: (LauncherApp) -> Unit,
     onLinkAppClick: (LauncherApp) -> Unit,
     onRemoveApp: (LauncherApp) -> Unit
 ) {
+    val rows = remember(apps, columns) { apps.chunked(columns) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = maxWidth),
-        verticalArrangement = Arrangement.spacedBy(if (largeIconsMode) 16.dp else 18.dp)
+        verticalArrangement = Arrangement.spacedBy(rowGap)
     ) {
-        apps.chunked(columns).forEachIndexed { rowIdx, rowApps ->
+        rows.forEachIndexed { rowIdx, rowApps ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -347,7 +518,7 @@ private fun AppGridSection(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .graphicsLayer { rotationZ = jiggleAngle * sign },
+                            .graphicsLayer { rotationZ = jiggleAngleProvider() * sign },
                         contentAlignment = Alignment.TopCenter
                     ) {
                         Column(
@@ -357,7 +528,7 @@ private fun AppGridSection(
                                     onClick = { onAppClick(app) },
                                     onLongClick = { onAppLongPress(app) }
                                 )
-                                .padding(horizontal = 2.dp, vertical = 4.dp)
+                                .padding(horizontal = 2.dp, vertical = if (compactHeight) 2.dp else 4.dp)
                                 .testTag("home_app_${app.id}"),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -378,21 +549,26 @@ private fun AppGridSection(
                                     drawableIcon = app.drawableIcon,
                                     calendarDay = calendarDay,
                                     calendarWeekday = calendarWeekday,
+                                    showShadow = !compactHeight,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
                             if (!largeIconsMode) {
-                                Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(if (compactHeight) 3.dp else 5.dp))
                                 Text(
                                     text = app.label,
                                     style = TextStyle(
                                         color = Color.White,
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.Medium,
-                                        fontSize = 11.sp,
+                                        fontSize = when {
+                                            compactHeight -> 10.sp
+                                            isTablet -> 12.5.sp
+                                            else -> 11.sp
+                                        },
                                         shadow = Shadow(
                                             color = Color(0x99000000),
-                                            blurRadius = 6f
+                                            blurRadius = 5f
                                         )
                                     ),
                                     maxLines = 1,
@@ -403,7 +579,6 @@ private fun AppGridSection(
                         }
 
                         if (isEditMode) {
-                            // Top-left remove badge positioned safely at corner edge
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
@@ -429,7 +604,6 @@ private fun AppGridSection(
                                     )
                                 }
                             }
-                            // Top-right link badge to bind icon to any real installed app
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)

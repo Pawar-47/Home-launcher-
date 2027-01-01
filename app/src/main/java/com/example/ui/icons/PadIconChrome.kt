@@ -2,69 +2,87 @@ package com.example.ui.icons
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.util.LruCache
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sign
-import kotlin.math.sin
 
 /**
- * True continuous superellipse squircle matching Apple's iPadOS icon geometry.
- * Uses |x/a|^n + |y/b|^n = 1 (n ≈ 4.5) for seamless G2 optical corner curvature.
+ * Fast, exact continuous Apple-style squircle using 4 cubic Bezier corners
+ * (zero per-frame sin/cos/pow trigonometry!).
  */
 internal val PadSquircleShape: Shape = GenericShape { size, _ ->
-    val path = buildSquirclePath(size.width, size.height, inset = 0f, exponent = 4.55f, steps = 88)
-    addPath(path)
+    addSquircleToPath(this, size.width, size.height, inset = 0f)
 }
 
 internal fun buildSquirclePath(
     width: Float,
     height: Float,
-    inset: Float = 0f,
-    exponent: Float = 4.55f,
-    steps: Int = 88
-): Path {
-    val cx = width / 2f
-    val cy = height / 2f
-    val rx = (width / 2f - inset).coerceAtLeast(1f)
-    val ry = (height / 2f - inset).coerceAtLeast(1f)
-    val p = 2f / exponent
-    return Path().apply {
-        for (i in 0..steps) {
-            val theta = (i.toDouble() / steps.toDouble()) * 2.0 * PI
-            val ct = cos(theta)
-            val st = sin(theta)
-            val x = cx + sign(ct).toFloat() * abs(ct).pow(p.toDouble()).toFloat() * rx
-            val y = cy + sign(st).toFloat() * abs(st).pow(p.toDouble()).toFloat() * ry
-            if (i == 0) moveTo(x, y) else lineTo(x, y)
-        }
-        close()
+    inset: Float = 0f
+): Path = Path().apply {
+    addSquircleToPath(this, width, height, inset)
+}
+
+private fun addSquircleToPath(path: Path, width: Float, height: Float, inset: Float) {
+    val l = inset
+    val t = inset
+    val r = (width - inset).coerceAtLeast(l + 1f)
+    val b = (height - inset).coerceAtLeast(t + 1f)
+    val w = r - l
+    val h = b - t
+    // Continuous curvature factor matched to iPadOS superellipse (n ≈ 4.55)
+    val k = 0.24f
+    val c = 0.045f
+    val rx = w * k
+    val ry = h * k
+    val cx = w * c
+    val cy = h * c
+
+    path.moveTo(l + rx, t)
+    path.lineTo(r - rx, t)
+    path.cubicTo(r - cx, t, r, t + cy, r, t + ry)
+    path.lineTo(r, b - ry)
+    path.cubicTo(r, b - cy, r - cx, b, r - rx, b)
+    path.lineTo(l + rx, b)
+    path.cubicTo(l + cx, b, l, b - cy, l, b - ry)
+    path.lineTo(l, t + ry)
+    path.cubicTo(l, t + cy, l + cx, t, l + rx, t)
+    path.close()
+}
+
+/**
+ * Process-wide LRU bitmap cache for rendered vector & app icons so scrolling,
+ * swiping, jiggling, and orientation changes draw single cached GPU quads.
+ */
+internal object PadIconBitmapCache {
+    private val cache = LruCache<String, ImageBitmap>(128)
+
+    fun get(key: String): ImageBitmap? = cache.get(key)
+
+    fun put(key: String, bitmap: ImageBitmap) {
+        cache.put(key, bitmap)
     }
 }
 
 /**
  * Layered optical finish inspired by latest iPadOS icons:
- * - Curved upper meniscus specular reflection (never a flat rectangle cutoff)
- * - Soft directional bottom weighting for tactile physical depth
- * - Dual-stroke edge bevel (crisp top-lit rim + bottom bounce light + inner contact shadow)
+ * - Curved upper meniscus specular reflection
+ * - Soft directional bottom weighting for tactile depth
+ * - Dual-stroke edge bevel following continuous squircle curve
  */
 internal fun DrawScope.drawOpticalGlassRim(isLightBase: Boolean = false) {
     val w = size.width
     val h = size.height
 
-    // 1. Subtle curved top specular crown sheen
     val glossPath = Path().apply {
         moveTo(0f, 0f)
         lineTo(w, 0f)
@@ -85,7 +103,6 @@ internal fun DrawScope.drawOpticalGlassRim(isLightBase: Boolean = false) {
         )
     )
 
-    // 2. Soft diagonal specular shimmer (barely perceptible optical polish)
     drawRect(
         brush = Brush.linearGradient(
             colors = listOf(
@@ -99,7 +116,6 @@ internal fun DrawScope.drawOpticalGlassRim(isLightBase: Boolean = false) {
         )
     )
 
-    // 3. Lower edge tactile thickness shadow
     drawRect(
         brush = Brush.verticalGradient(
             colors = listOf(
@@ -111,7 +127,6 @@ internal fun DrawScope.drawOpticalGlassRim(isLightBase: Boolean = false) {
         )
     )
 
-    // 4. Inner subtle edge contact shadow following squircle curve
     val innerShadowPath = buildSquirclePath(w, h, inset = (w * 0.014f).coerceAtLeast(0.8f))
     drawPath(
         path = innerShadowPath,
@@ -125,7 +140,6 @@ internal fun DrawScope.drawOpticalGlassRim(isLightBase: Boolean = false) {
         style = Stroke(width = (w * 0.022f).coerceAtLeast(1.2f))
     )
 
-    // 5. Crisp hairline outer optical bevel rim (stronger top-left, faint bottom bounce)
     val rimPath = buildSquirclePath(w, h, inset = (w * 0.008f).coerceAtLeast(0.5f))
     drawPath(
         path = rimPath,
@@ -143,10 +157,6 @@ internal fun DrawScope.drawOpticalGlassRim(isLightBase: Boolean = false) {
     )
 }
 
-/**
- * Draws crisp optically-centered text directly inside a Compose DrawScope
- * (used for live clock dial numerals 1–12 and precision micro-labels).
- */
 internal fun DrawScope.drawDialText(
     text: String,
     center: Offset,
@@ -171,9 +181,6 @@ internal fun DrawScope.drawDialText(
     }
 }
 
-/**
- * Helper to draw a subtle radial ambient shadow under an icon glyph.
- */
 internal fun DrawScope.drawSoftGlyphShadow(
     center: Offset,
     radiusX: Float,

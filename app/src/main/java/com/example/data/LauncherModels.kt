@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.graphics.drawable.Drawable
+import androidx.compose.runtime.Immutable
 
 enum class AppCategory(val displayName: String) {
     SUGGESTIONS("Suggestions"),
@@ -65,6 +66,7 @@ enum class IconStyle {
     ANDROID_APP
 }
 
+@Immutable
 data class LauncherApp(
     val id: String,
     val label: String,
@@ -102,6 +104,7 @@ enum class WidgetSize(val shortLabel: String, val colSpan: Int, val rowUnits: In
     }
 }
 
+@Immutable
 data class WidgetItem(
     val id: String,
     val type: WidgetType,
@@ -113,6 +116,7 @@ data class WidgetItem(
     val size: WidgetSize = WidgetSize.SMALL
 )
 
+@Immutable
 data class NoteTask(
     val id: Long = 0,
     val text: String,
@@ -125,6 +129,7 @@ enum class SwitcherCardType {
     PHOTOS
 }
 
+@Immutable
 data class SwitcherCard(
     val id: String,
     val title: String,
@@ -132,6 +137,7 @@ data class SwitcherCard(
     val type: SwitcherCardType
 )
 
+@Immutable
 data class ControlCenterState(
     val airplaneMode: Boolean = false,
     val cellularData: Boolean = true,
@@ -142,7 +148,7 @@ data class ControlCenterState(
     val trackArtist: String = "",
     val brightness: Float = 0.72f,
     val volume: Float = 0.45f,
-    val rotationLocked: Boolean = true,
+    val rotationLocked: Boolean = false,
     val screenMirroring: Boolean = false,
     val silentMode: Boolean = false,
     val flashlightOn: Boolean = false

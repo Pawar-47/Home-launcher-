@@ -1,12 +1,18 @@
 package com.example
 
+import android.content.pm.ActivityInfo
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
+import android.view.Surface
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -21,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -58,6 +65,20 @@ class MainActivity : ComponentActivity() {
                         val lp = window.attributes
                         lp.screenBrightness = level.coerceIn(0.05f, 1f)
                         window.attributes = lp
+                    },
+                    onApplyRotationLock = { locked ->
+                        if (locked) {
+                            val dm = getSystemService(DisplayManager::class.java)
+                            val rot = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
+                            requestedOrientation = when (rot) {
+                                Surface.ROTATION_90 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                Surface.ROTATION_180 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                                Surface.ROTATION_270 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                                else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            }
+                        } else {
+                            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        }
                     }
                 )
             }
@@ -68,6 +89,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PadHomeLauncherRoot(
     onApplyBrightness: (Float) -> Unit,
+    onApplyRotationLock: (Boolean) -> Unit,
     vm: LauncherViewModel = viewModel()
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -90,6 +112,10 @@ private fun PadHomeLauncherRoot(
         brightnessReq?.let(onApplyBrightness)
     }
 
+    LaunchedEffect(state.controlCenter.rotationLocked) {
+        onApplyRotationLock(state.controlCenter.rotationLocked)
+    }
+
     LaunchedEffect(state.toastMessage) {
         state.toastMessage?.let { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -98,12 +124,18 @@ private fun PadHomeLauncherRoot(
     }
 
     val isBlurred = state.activeOverlay != ActiveOverlay.NONE
+    val homeScale by animateFloatAsState(
+        targetValue = if (isBlurred) 0.96f else 1f,
+        animationSpec = tween(180),
+        label = "homeScale"
+    )
     val wallpaperResId = wallpaperRes(state.wallpaper)
     val previewPainter = if (LocalInspectionMode.current) painterResource(wallpaperResId) else null
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // Blur only the static wallpaper image lightly (never blur the live interactive Home tree!)
         val bgModifier = if (isBlurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Modifier.fillMaxSize().blur(28.dp)
+            Modifier.fillMaxSize().blur(18.dp)
         } else {
             Modifier.fillMaxSize()
         }
@@ -117,11 +149,13 @@ private fun PadHomeLauncherRoot(
             modifier = bgModifier
         )
 
-        val homeModifier = if (isBlurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Modifier.fillMaxSize().blur(22.dp)
-        } else {
-            Modifier.fillMaxSize()
-        }
+        val homeModifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = homeScale
+                scaleY = homeScale
+                alpha = if (isBlurred) 0.45f else 1f
+            }
 
         HomeScreenView(
             state = state,

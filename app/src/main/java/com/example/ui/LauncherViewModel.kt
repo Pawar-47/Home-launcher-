@@ -1,7 +1,7 @@
 package com.example.ui
 
 import android.app.Application
-import android.provider.Settings
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActiveMiniApp
@@ -19,12 +19,15 @@ import com.example.data.WallpaperOption
 import com.example.data.WidgetItem
 import com.example.data.WidgetSize
 import com.example.data.WidgetType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -34,6 +37,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+@Immutable
 data class LauncherTimeInfo(
     val clockText: String = "9:41",
     val dateShort: String = "Tue, Apr 29",
@@ -43,6 +47,8 @@ data class LauncherTimeInfo(
     val minute: Int = 9,
     val second: Int = 30
 )
+
+@Immutable
 
 data class LauncherUiState(
     val widgets: List<WidgetItem> = DefaultCatalog.defaultWidgets,
@@ -75,6 +81,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val repository = LauncherRepository(application)
 
+    private val clockFmt = SimpleDateFormat("h:mm", Locale.getDefault())
+    private val dateShortFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+    private val weekdayFmt = SimpleDateFormat("EEE", Locale.getDefault())
+    private val dayFmt = SimpleDateFormat("d", Locale.getDefault())
+
     private val _installedApps = MutableStateFlow<List<LauncherApp>>(emptyList())
     private val _overlay = MutableStateFlow(ActiveOverlay.NONE)
     private val _miniApp = MutableStateFlow(ActiveMiniApp.NONE)
@@ -100,52 +111,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _brightnessRequest = MutableStateFlow<Float?>(null)
     val brightnessRequest: StateFlow<Float?> = _brightnessRequest.asStateFlow()
 
-    val uiState: StateFlow<LauncherUiState> = combine(
-        combine(
-            repository.widgetsFlow,
-            repository.appLayoutsFlow,
-            repository.noteTasksFlow,
-            _installedApps
-        ) { widgets, layouts, tasks, installed ->
-            Quad(widgets, layouts, tasks, installed)
-        },
-        combine(
-            _overlay,
-            _miniApp,
-            _selectedApp,
-            _selectedWidget,
-            _expandedCategory
-        ) { overlay, mini, app, widget, cat ->
-            Quint(overlay, mini, app, widget, cat)
-        },
-        combine(
-            _searchQuery,
-            _selectedIndexLetter,
-            _isEditMode,
-            _swapSourceAppId,
-            _swapSourceWidgetId
-        ) { query, letter, edit, swapApp, swapWidget ->
-            Quint(query, letter, edit, swapApp, swapWidget)
-        },
-        combine(
-            _wallpaper,
-            _battery,
-            _timeInfo,
-            _switcherCards,
-            _controlCenter
-        ) { wp, bat, time, cards, cc ->
-            Quint(wp, bat, time, cards, cc)
-        },
-        combine(_activeTrackIndex, _toastMessage, _largeIconsMode) { track, toast, large ->
-            Triple(track, toast, large)
-        }
-    ) { data, nav, edit, env, misc ->
-        val (widgets, layouts, tasks, installed) = data
-        val (overlay, mini, selApp, selWidget, expCat) = nav
-        val (query, letter, isEdit, swapApp, swapWidget) = edit
-        val (wp, bat, time, cards, cc) = env
-        val (trackIdx, toast, largeIcons) = misc
-
+    // Dedicated background pipeline: resolves installed apps ONLY when layouts or installed packages change
+    private val resolvedAppsFlow = combine(
+        repository.appLayoutsFlow,
+        _installedApps
+    ) { layouts, installed ->
         val curatedResolved = DefaultCatalog.defaultApps.map { base ->
             val saved = layouts[base.id]
             val withLayout = if (saved != null) {
@@ -193,6 +163,70 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             .groupBy { it.homePage }
             .mapValues { (_, list) -> list.sortedBy { it.homeOrder } }
 
+        Triple(mergedApps, dock, pages)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = Triple(
+                DefaultCatalog.defaultApps,
+                DefaultCatalog.defaultApps.filter { it.dockOrder >= 0 }.sortedBy { it.dockOrder },
+                DefaultCatalog.defaultApps.filter { it.homePage >= 0 && it.dockOrder < 0 }
+                    .groupBy { it.homePage }
+                    .mapValues { (_, list) -> list.sortedBy { it.homeOrder } }
+            )
+        )
+
+    val uiState: StateFlow<LauncherUiState> = combine(
+        combine(
+            repository.widgetsFlow,
+            resolvedAppsFlow,
+            repository.noteTasksFlow,
+            _installedApps
+        ) { widgets, resolved, tasks, installed ->
+            Quad(widgets, resolved, tasks, installed)
+        },
+        combine(
+            _overlay,
+            _miniApp,
+            _selectedApp,
+            _selectedWidget,
+            _expandedCategory
+        ) { overlay, mini, app, widget, cat ->
+            Quint(overlay, mini, app, widget, cat)
+        },
+        combine(
+            _searchQuery,
+            _selectedIndexLetter,
+            _isEditMode,
+            _swapSourceAppId,
+            _swapSourceWidgetId
+        ) { query, letter, edit, swapApp, swapWidget ->
+            Quint(query, letter, edit, swapApp, swapWidget)
+        },
+        combine(
+            _wallpaper,
+            _battery,
+            _timeInfo.distinctUntilChanged { a, b ->
+                a.clockText == b.clockText && a.dateShort == b.dateShort
+            },
+            _switcherCards,
+            _controlCenter
+        ) { wp, bat, time, cards, cc ->
+            Quint(wp, bat, time, cards, cc)
+        },
+        combine(_activeTrackIndex, _toastMessage, _largeIconsMode) { track, toast, large ->
+            Triple(track, toast, large)
+        }
+    ) { data, nav, edit, env, misc ->
+        val (widgets, resolved, tasks, installed) = data
+        val (mergedApps, dock, pages) = resolved
+        val (overlay, mini, selApp, selWidget, expCat) = nav
+        val (query, letter, isEdit, swapApp, swapWidget) = edit
+        val (wp, bat, time, cards, cc) = env
+        val (trackIdx, toast, largeIcons) = misc
+
         LauncherUiState(
             widgets = widgets.ifEmpty { DefaultCatalog.defaultWidgets },
             allApps = mergedApps,
@@ -230,11 +264,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             repository.ensureSeeded()
             refreshInstalledApps()
         }
+        // Lightweight minute ticker aligned cleanly to clock minute boundary (no 1-sec whole-tree churn!)
         viewModelScope.launch {
             while (true) {
                 _timeInfo.value = currentTimeInfo()
+                val nowSec = Calendar.getInstance().get(Calendar.SECOND)
+                val waitMs = ((60 - nowSec).coerceIn(5, 60)) * 1000L
+                delay(waitMs)
+            }
+        }
+        // Lightweight battery refresh every 60s instead of spamming IPC every second
+        viewModelScope.launch {
+            while (true) {
                 _battery.value = repository.readBatteryPercent()
-                delay(1000L)
+                delay(60_000L)
             }
         }
     }
@@ -242,6 +285,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refreshInstalledApps() {
         viewModelScope.launch {
             _battery.value = repository.readBatteryPercent()
+            _timeInfo.value = currentTimeInfo()
             _installedApps.value = repository.loadInstalledApps()
         }
     }
@@ -250,10 +294,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val now = Calendar.getInstance()
         val date: Date = now.time
         return LauncherTimeInfo(
-            clockText = SimpleDateFormat("h:mm", Locale.getDefault()).format(date),
-            dateShort = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(date),
-            weekdayShort = SimpleDateFormat("EEE", Locale.getDefault()).format(date),
-            dayOfMonth = SimpleDateFormat("d", Locale.getDefault()).format(date),
+            clockText = clockFmt.format(date),
+            dateShort = dateShortFmt.format(date),
+            weekdayShort = weekdayFmt.format(date),
+            dayOfMonth = dayFmt.format(date),
             hour = now.get(Calendar.HOUR),
             minute = now.get(Calendar.MINUTE),
             second = now.get(Calendar.SECOND)
