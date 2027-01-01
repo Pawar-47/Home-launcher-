@@ -17,6 +17,7 @@ import com.example.data.NoteTask
 import com.example.data.SwitcherCard
 import com.example.data.WallpaperOption
 import com.example.data.WidgetItem
+import com.example.data.WidgetSize
 import com.example.data.WidgetType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +47,7 @@ data class LauncherTimeInfo(
 data class LauncherUiState(
     val widgets: List<WidgetItem> = DefaultCatalog.defaultWidgets,
     val allApps: List<LauncherApp> = DefaultCatalog.defaultApps,
+    val installedApps: List<LauncherApp> = emptyList(),
     val dockApps: List<LauncherApp> = DefaultCatalog.defaultApps.filter { it.dockOrder >= 0 }.sortedBy { it.dockOrder },
     val pageApps: Map<Int, List<LauncherApp>> = emptyMap(),
     val noteTasks: List<NoteTask> = DefaultCatalog.defaultNoteTasks,
@@ -59,14 +61,14 @@ data class LauncherUiState(
     val searchQuery: String = "",
     val selectedIndexLetter: String? = null,
     val isEditMode: Boolean = false,
+    val largeIconsMode: Boolean = false,
     val swapSourceAppId: String? = null,
     val swapSourceWidgetId: String? = null,
     val wallpaper: WallpaperOption = WallpaperOption.AURORA_WAVE,
     val batteryPercent: Int = 100,
     val timeInfo: LauncherTimeInfo = LauncherTimeInfo(),
     val activeTrackIndex: Int = 0,
-    val toastMessage: String? = null,
-    val useDemoClock: Boolean = false
+    val toastMessage: String? = null
 )
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,6 +84,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _searchQuery = MutableStateFlow("")
     private val _selectedIndexLetter = MutableStateFlow<String?>(null)
     private val _isEditMode = MutableStateFlow(false)
+    private val _largeIconsMode = MutableStateFlow(false)
     private val _swapSourceAppId = MutableStateFlow<String?>(null)
     private val _swapSourceWidgetId = MutableStateFlow<String?>(null)
     private val _wallpaper = MutableStateFlow(WallpaperOption.AURORA_WAVE)
@@ -133,27 +136,57 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         ) { wp, bat, time, cards, cc ->
             Quint(wp, bat, time, cards, cc)
         },
-        combine(_activeTrackIndex, _toastMessage) { track, toast -> track to toast }
+        combine(_activeTrackIndex, _toastMessage, _largeIconsMode) { track, toast, large ->
+            Triple(track, toast, large)
+        }
     ) { data, nav, edit, env, misc ->
         val (widgets, layouts, tasks, installed) = data
         val (overlay, mini, selApp, selWidget, expCat) = nav
         val (query, letter, isEdit, swapApp, swapWidget) = edit
         val (wp, bat, time, cards, cc) = env
-        val (trackIdx, toast) = misc
+        val (trackIdx, toast, largeIcons) = misc
 
-        val mergedApps = (DefaultCatalog.defaultApps + installed).map { app ->
-            val saved = layouts[app.id]
-            if (saved != null) {
-                app.copy(
+        val curatedResolved = DefaultCatalog.defaultApps.map { base ->
+            val saved = layouts[base.id]
+            val withLayout = if (saved != null) {
+                base.copy(
                     homePage = saved.homePage,
                     homeOrder = saved.homeOrder,
-                    dockOrder = saved.dockOrder
+                    dockOrder = saved.dockOrder,
+                    linkedPackage = saved.linkedPackage
                 )
             } else {
-                app
+                base
+            }
+            if (withLayout.iconStyle == IconStyle.APP_LIBRARY) {
+                withLayout
+            } else {
+                val target = repository.resolveAppTarget(withLayout, installed)
+                withLayout.copy(
+                    linkedPackage = saved?.linkedPackage ?: target.packageName,
+                    resolvedAppLabel = target.resolvedLabel,
+                    isLinkedToDeviceApp = target.isInstalled
+                )
             }
         }
 
+        val boundPackages = curatedResolved.mapNotNull { it.linkedPackage }.toSet()
+        val extraInstalled = installed
+            .filter { it.packageName !in boundPackages }
+            .map { app ->
+                val saved = layouts[app.id]
+                if (saved != null) {
+                    app.copy(
+                        homePage = saved.homePage,
+                        homeOrder = saved.homeOrder,
+                        dockOrder = saved.dockOrder
+                    )
+                } else {
+                    app
+                }
+            }
+
+        val mergedApps = curatedResolved + extraInstalled
         val dock = mergedApps.filter { it.dockOrder >= 0 }.sortedBy { it.dockOrder }
         val pages = mergedApps
             .filter { it.homePage >= 0 && it.dockOrder < 0 }
@@ -163,6 +196,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         LauncherUiState(
             widgets = widgets.ifEmpty { DefaultCatalog.defaultWidgets },
             allApps = mergedApps,
+            installedApps = installed,
             dockApps = dock,
             pageApps = pages,
             noteTasks = tasks,
@@ -176,6 +210,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             searchQuery = query,
             selectedIndexLetter = letter,
             isEditMode = isEdit,
+            largeIconsMode = largeIcons,
             swapSourceAppId = swapApp,
             swapSourceWidgetId = swapWidget,
             wallpaper = wp,
@@ -193,8 +228,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
-            _battery.value = repository.readBatteryPercent()
-            _installedApps.value = repository.loadInstalledApps()
+            refreshInstalledApps()
         }
         viewModelScope.launch {
             while (true) {
@@ -202,6 +236,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 _battery.value = repository.readBatteryPercent()
                 delay(1000L)
             }
+        }
+    }
+
+    fun refreshInstalledApps() {
+        viewModelScope.launch {
+            _battery.value = repository.readBatteryPercent()
+            _installedApps.value = repository.loadInstalledApps()
         }
     }
 
@@ -250,6 +291,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleLargeIconsMode() {
+        _largeIconsMode.update { !it }
+    }
+
     fun updateSearchQuery(q: String) {
         _searchQuery.value = q
         if (q.isNotBlank()) _selectedIndexLetter.value = null
@@ -272,13 +317,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             openOverlay(ActiveOverlay.APP_LIBRARY)
             return
         }
-        if (app.packageName != null) {
-            val ok = repository.launchExternalPackage(app.packageName)
-            if (!ok) showToast("Unable to launch ${app.label}")
+
+        // Always try launching the REAL installed Android app first!
+        val launchedReal = repository.launchResolvedApp(app, _installedApps.value)
+        if (launchedReal) {
+            _overlay.value = ActiveOverlay.NONE
+            _expandedCategory.value = null
             return
         }
+
+        // Special case: Settings icon also gives access to PadHome Launcher Settings when desired
+        if (app.iconStyle == IconStyle.SETTINGS) {
+            _overlay.value = ActiveOverlay.NONE
+            _selectedApp.value = app
+            _miniApp.value = ActiveMiniApp.SETTINGS
+            return
+        }
+
+        // Otherwise show clear "App Not Linked / Not Installed" sheet with Play Store, Link Installed App, and Built-in Preview
         _overlay.value = ActiveOverlay.NONE
         _expandedCategory.value = null
+        _selectedApp.value = app
+        _miniApp.value = ActiveMiniApp.APP_NOT_INSTALLED
+    }
+
+    fun openBuiltInPreviewForApp(app: LauncherApp) {
         _selectedApp.value = app
         _miniApp.value = when (app.iconStyle) {
             IconStyle.SETTINGS -> ActiveMiniApp.SETTINGS
@@ -289,24 +352,43 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             IconStyle.REMINDERS -> ActiveMiniApp.REMINDERS
             IconStyle.CALCULATOR -> ActiveMiniApp.CALCULATOR
             IconStyle.CLOCK -> ActiveMiniApp.CLOCK
-            IconStyle.FILES -> ActiveMiniApp.FILES
-            IconStyle.MESSAGES, IconStyle.WHATSAPP, IconStyle.TELEGRAM, IconStyle.FACETIME -> ActiveMiniApp.MESSAGES
-            IconStyle.MUSIC, IconStyle.SPOTIFY, IconStyle.PODCASTS -> ActiveMiniApp.MUSIC
-            IconStyle.APP_STORE, IconStyle.PLAY_STORE -> ActiveMiniApp.WIDGET_PICKER
-            IconStyle.CAMERA -> {
-                if (!repository.openSystemSettings("android.media.action.STILL_IMAGE_CAMERA")) {
-                    ActiveMiniApp.APP_INFO
-                } else {
-                    ActiveMiniApp.NONE
-                }
-            }
+            IconStyle.PLAY_STORE, IconStyle.APP_STORE -> ActiveMiniApp.WIDGET_PICKER
             else -> ActiveMiniApp.APP_INFO
+        }
+    }
+
+    fun openPlayStoreForApp(app: LauncherApp) {
+        val ok = repository.openPlayStoreForApp(app, _installedApps.value)
+        if (!ok) showToast("Play Store is unavailable on this device")
+        closeMiniApp()
+    }
+
+    fun openAppLinkPicker(app: LauncherApp) {
+        _selectedApp.value = app
+        _miniApp.value = ActiveMiniApp.APP_LINK_PICKER
+    }
+
+    fun linkAppToPackage(app: LauncherApp, packageName: String?) {
+        viewModelScope.launch {
+            repository.saveAppLayout(
+                HomeAppLayoutEntity(
+                    appId = app.id,
+                    homePage = app.homePage,
+                    homeOrder = app.homeOrder,
+                    dockOrder = app.dockOrder,
+                    linkedPackage = packageName
+                )
+            )
+            refreshInstalledApps()
+            showToast(if (packageName != null) "Linked ${app.label}" else "Reset ${app.label} link")
+            closeMiniApp()
         }
     }
 
     fun onAppLongPress(app: LauncherApp) {
         if (app.iconStyle != IconStyle.APP_LIBRARY) {
             _isEditMode.value = true
+            _swapSourceAppId.value = null
         }
     }
 
@@ -315,7 +397,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val srcId = _swapSourceAppId.value
         if (srcId == null) {
             _swapSourceAppId.value = target.id
-            showToast("Tap another icon to swap with ${target.label}")
+            showToast("Tap another icon to swap, or open Settings to relink ${target.label}")
             return
         }
         if (srcId == target.id) {
@@ -330,8 +412,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.saveAppLayouts(
                 listOf(
-                    HomeAppLayoutEntity(src.id, target.homePage, target.homeOrder, target.dockOrder),
-                    HomeAppLayoutEntity(target.id, src.homePage, src.homeOrder, src.dockOrder)
+                    HomeAppLayoutEntity(src.id, target.homePage, target.homeOrder, target.dockOrder, src.linkedPackage),
+                    HomeAppLayoutEntity(target.id, src.homePage, src.homeOrder, src.dockOrder, target.linkedPackage)
                 )
             )
             _swapSourceAppId.value = null
@@ -342,7 +424,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun removeAppFromHome(app: LauncherApp) {
         if (app.iconStyle == IconStyle.APP_LIBRARY) return
         viewModelScope.launch {
-            repository.saveAppLayout(HomeAppLayoutEntity(app.id, homePage = -1, homeOrder = 999, dockOrder = -1))
+            repository.saveAppLayout(HomeAppLayoutEntity(app.id, homePage = -1, homeOrder = 999, dockOrder = -1, linkedPackage = app.linkedPackage))
             showToast("Moved ${app.label} to App Library")
         }
     }
@@ -351,10 +433,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val currentPageApps = uiState.value.pageApps[page].orEmpty()
         val nextOrder = (currentPageApps.maxOfOrNull { it.homeOrder } ?: -1) + 1
         viewModelScope.launch {
-            repository.saveAppLayout(HomeAppLayoutEntity(app.id, homePage = page, homeOrder = nextOrder, dockOrder = -1))
+            repository.saveAppLayout(HomeAppLayoutEntity(app.id, homePage = page, homeOrder = nextOrder, dockOrder = -1, linkedPackage = app.linkedPackage))
             showToast("Added ${app.label} to Home Screen")
         }
     }
+
+    // --- Resizable & Movable Widgets ---
 
     fun onWidgetClick(widget: WidgetItem) {
         if (_isEditMode.value) {
@@ -386,8 +470,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onWidgetLongPress(widget: WidgetItem) {
         _isEditMode.value = true
+    }
+
+    fun openWidgetEditor(widget: WidgetItem) {
         _selectedWidget.value = widget
         _miniApp.value = ActiveMiniApp.WIDGET_EDITOR
+    }
+
+    fun resizeWidget(widget: WidgetItem, newSize: WidgetSize) {
+        viewModelScope.launch {
+            repository.saveWidget(widget.copy(size = newSize))
+        }
+    }
+
+    fun moveWidget(widgetId: String, delta: Int) {
+        val list = uiState.value.widgets.toMutableList()
+        val idx = list.indexOfFirst { it.id == widgetId }
+        val target = idx + delta
+        if (idx < 0 || target !in list.indices) return
+        val item = list.removeAt(idx)
+        list.add(target, item)
+        viewModelScope.launch { repository.saveWidgets(list) }
+    }
+
+    fun swapWidgets(srcId: String, dstId: String) {
+        if (srcId == dstId) return
+        val list = uiState.value.widgets.toMutableList()
+        val i = list.indexOfFirst { it.id == srcId }
+        val j = list.indexOfFirst { it.id == dstId }
+        if (i >= 0 && j >= 0) {
+            val tmp = list[i]
+            list[i] = list[j]
+            list[j] = tmp
+            viewModelScope.launch { repository.saveWidgets(list) }
+        }
     }
 
     private fun handleWidgetSwapOrEdit(target: WidgetItem) {
@@ -397,18 +513,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _miniApp.value = ActiveMiniApp.WIDGET_EDITOR
             return
         }
-        if (srcId == target.id) {
-            _swapSourceWidgetId.value = null
-            return
-        }
-        val list = uiState.value.widgets.toMutableList()
-        val i = list.indexOfFirst { it.id == srcId }
-        val j = list.indexOfFirst { it.id == target.id }
-        if (i >= 0 && j >= 0) {
-            val tmp = list[i]
-            list[i] = list[j]
-            list[j] = tmp
-            viewModelScope.launch { repository.saveWidgets(list) }
+        if (srcId != target.id) {
+            swapWidgets(srcId, target.id)
         }
         _swapSourceWidgetId.value = null
     }
@@ -417,22 +523,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _miniApp.value = ActiveMiniApp.WIDGET_PICKER
     }
 
-    fun addWidget(type: WidgetType) {
+    fun addWidget(type: WidgetType, size: WidgetSize = WidgetSize.SMALL) {
         val current = uiState.value.widgets
         val id = "w_${UUID.randomUUID().toString().take(6)}"
         val newWidget = when (type) {
-            WidgetType.ANALOG_CLOCK -> WidgetItem(id, type, current.size, "Clock", "Local Time", "")
-            WidgetType.WEATHER -> WidgetItem(id, type, current.size, "Islamabad", "Mostly Sunny", "24°|H:32° L:18°")
-            WidgetType.CALENDAR -> WidgetItem(id, type, current.size, uiState.value.timeInfo.weekdayShort, "No more events today", uiState.value.timeInfo.dayOfMonth)
-            WidgetType.PHOTOS -> WidgetItem(id, type, current.size, "Featured", "Alpine Lake", "", photoIndex = 0)
-            WidgetType.BATTERY -> WidgetItem(id, type, current.size, "Battery", "PadHome Tablet", "${uiState.value.batteryPercent}%")
-            WidgetType.QUICK_NOTES -> WidgetItem(id, type, current.size, "Ideas", "Pinned Note", "")
-            WidgetType.REMINDERS -> WidgetItem(id, type, current.size, "Reminders", "Today", "3 items")
+            WidgetType.ANALOG_CLOCK -> WidgetItem(id, type, current.size, "Clock", "Local Time", "", size = size)
+            WidgetType.WEATHER -> WidgetItem(id, type, current.size, "Islamabad", "Mostly Sunny", "24°|H:32° L:18°", size = size)
+            WidgetType.CALENDAR -> WidgetItem(id, type, current.size, uiState.value.timeInfo.weekdayShort, "No more events today", uiState.value.timeInfo.dayOfMonth, size = size)
+            WidgetType.PHOTOS -> WidgetItem(id, type, current.size, "Featured", "Alpine Lake", "", photoIndex = 0, size = size)
+            WidgetType.BATTERY -> WidgetItem(id, type, current.size, "Battery", "PadHome Tablet", "${uiState.value.batteryPercent}%", size = size)
+            WidgetType.QUICK_NOTES -> WidgetItem(id, type, current.size, "Ideas", "Pinned Note", "", size = size)
+            WidgetType.REMINDERS -> WidgetItem(id, type, current.size, "Reminders", "Today", "3 items", size = size)
         }
         viewModelScope.launch {
             repository.saveWidget(newWidget)
             _miniApp.value = ActiveMiniApp.NONE
-            showToast("Added ${type.displayName} widget")
+            showToast("Added ${type.displayName} (${size.shortLabel}) widget")
         }
     }
 
@@ -455,6 +561,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _miniApp.value = ActiveMiniApp.NONE
             _selectedWidget.value = null
         }
+    }
+
+    fun openLauncherSettings() {
+        _selectedApp.value = DefaultCatalog.defaultApps.find { it.id == "settings" }
+        _miniApp.value = ActiveMiniApp.SETTINGS
     }
 
     fun cycleWallpaper(option: WallpaperOption) {
@@ -496,8 +607,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val next = !it.airplaneMode
             it.copy(
                 airplaneMode = next,
-                wifiEnabled = if (next) false else true,
-                cellularData = if (next) false else true
+                wifiEnabled = !next,
+                cellularData = !next
             )
         }
     }
@@ -506,9 +617,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun toggleWifi() = _controlCenter.update { it.copy(wifiEnabled = !it.wifiEnabled, airplaneMode = false) }
     fun toggleBluetooth() = _controlCenter.update { it.copy(bluetoothEnabled = !it.bluetoothEnabled) }
 
-    fun toggleRotationLock() {
-        _controlCenter.update { it.copy(rotationLocked = !it.rotationLocked) }
-    }
+    fun toggleRotationLock() = _controlCenter.update { it.copy(rotationLocked = !it.rotationLocked) }
 
     fun toggleMirroring() {
         _controlCenter.update { it.copy(screenMirroring = !it.screenMirroring) }
@@ -564,14 +673,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openCameraFromControlCenter() {
         closeOverlays()
-        if (!repository.openSystemSettings("android.media.action.STILL_IMAGE_CAMERA")) {
-            _miniApp.value = ActiveMiniApp.APP_INFO
-            _selectedApp.value = DefaultCatalog.defaultApps.first { it.id == "camera" }
+        val camApp = uiState.value.allApps.find { it.id == "camera" }
+        if (camApp != null) {
+            if (!repository.launchResolvedApp(camApp, _installedApps.value)) {
+                openBuiltInPreviewForApp(camApp)
+            }
         }
-    }
-
-    fun openWifiSettings() {
-        repository.openSystemSettings(Settings.ACTION_WIFI_SETTINGS)
     }
 
     // App Switcher actions
@@ -590,10 +697,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openSwitcherCard(card: SwitcherCard) {
         closeOverlays()
-        when (card.type) {
-            com.example.data.SwitcherCardType.SAFARI -> _miniApp.value = ActiveMiniApp.SAFARI
-            com.example.data.SwitcherCardType.NOTES -> _miniApp.value = ActiveMiniApp.NOTES
-            com.example.data.SwitcherCardType.PHOTOS -> _miniApp.value = ActiveMiniApp.PHOTOS
+        val mappedId = when (card.type) {
+            com.example.data.SwitcherCardType.SAFARI -> "browser"
+            com.example.data.SwitcherCardType.NOTES -> "notepad"
+            com.example.data.SwitcherCardType.PHOTOS -> "gallery"
+        }
+        val app = uiState.value.allApps.find { it.id == mappedId }
+        if (app != null && repository.launchResolvedApp(app, _installedApps.value)) {
+            return
+        }
+        _miniApp.value = when (card.type) {
+            com.example.data.SwitcherCardType.SAFARI -> ActiveMiniApp.SAFARI
+            com.example.data.SwitcherCardType.NOTES -> ActiveMiniApp.NOTES
+            com.example.data.SwitcherCardType.PHOTOS -> ActiveMiniApp.PHOTOS
         }
     }
 

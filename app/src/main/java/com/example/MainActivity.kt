@@ -16,6 +16,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -26,6 +27,9 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
@@ -69,6 +73,18 @@ private fun PadHomeLauncherRoot(
     val state by vm.uiState.collectAsStateWithLifecycle()
     val brightnessReq by vm.brightnessRequest.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Automatically refresh installed apps & battery whenever user returns to launcher
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshInstalledApps()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(brightnessReq) {
         brightnessReq?.let(onApplyBrightness)
@@ -86,7 +102,6 @@ private fun PadHomeLauncherRoot(
     val previewPainter = if (LocalInspectionMode.current) painterResource(wallpaperResId) else null
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Wallpaper layer with silky blur when Control Center / App Library / App Switcher open
         val bgModifier = if (isBlurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Modifier.fillMaxSize().blur(28.dp)
         } else {
@@ -102,7 +117,6 @@ private fun PadHomeLauncherRoot(
             modifier = bgModifier
         )
 
-        // Home Screen stays mounted behind overlays for instant zero-jank blur transition
         val homeModifier = if (isBlurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Modifier.fillMaxSize().blur(22.dp)
         } else {
@@ -113,20 +127,24 @@ private fun PadHomeLauncherRoot(
             state = state,
             onAppClick = vm::onAppClick,
             onAppLongPress = vm::onAppLongPress,
+            onLinkAppClick = vm::openAppLinkPicker,
             onRemoveAppFromHome = vm::removeAppFromHome,
             onWidgetClick = vm::onWidgetClick,
             onWidgetLongPress = vm::onWidgetLongPress,
+            onResizeWidget = vm::resizeWidget,
+            onMoveWidget = vm::moveWidget,
             onRemoveWidget = vm::removeWidget,
             onOpenControlCenter = { vm.openOverlay(ActiveOverlay.CONTROL_CENTER) },
             onOpenAppLibrary = { vm.openOverlay(ActiveOverlay.APP_LIBRARY) },
             onOpenSwitcher = { vm.openOverlay(ActiveOverlay.APP_SWITCHER) },
+            onOpenLauncherSettings = vm::openLauncherSettings,
             onAddWidget = vm::openWidgetPicker,
+            onToggleLargeIcons = vm::toggleLargeIconsMode,
             onDoneEdit = { vm.toggleEditMode(false) },
             onEmptySpaceLongPress = { vm.toggleEditMode(true) },
             modifier = homeModifier
         )
 
-        // App Library Overlay
         AnimatedVisibility(
             visible = state.activeOverlay == ActiveOverlay.APP_LIBRARY,
             enter = fadeIn() + scaleIn(initialScale = 0.96f),
@@ -141,11 +159,11 @@ private fun PadHomeLauncherRoot(
                 onAddAppToHome = { app -> vm.addAppToHome(app, page = 0) },
                 onOpenControlCenter = { vm.openOverlay(ActiveOverlay.CONTROL_CENTER) },
                 onOpenSwitcher = { vm.openOverlay(ActiveOverlay.APP_SWITCHER) },
+                onOpenLauncherSettings = vm::openLauncherSettings,
                 onDismiss = vm::closeOverlays
             )
         }
 
-        // Control Center Overlay
         AnimatedVisibility(
             visible = state.activeOverlay == ActiveOverlay.CONTROL_CENTER,
             enter = fadeIn() + slideInVertically { -it / 6 },
@@ -172,7 +190,6 @@ private fun PadHomeLauncherRoot(
             )
         }
 
-        // Multitasking / App Switcher Overlay
         AnimatedVisibility(
             visible = state.activeOverlay == ActiveOverlay.APP_SWITCHER,
             enter = fadeIn() + scaleIn(initialScale = 0.95f),
@@ -190,21 +207,26 @@ private fun PadHomeLauncherRoot(
             )
         }
 
-        // Interactive Mini-Apps, Widget Picker & Customization Dialogs
         MiniAppHostDialog(
             state = state,
             onDismiss = vm::closeMiniApp,
             onAddWidget = vm::addWidget,
             onUpdateWidget = vm::updateWidget,
+            onMoveWidget = vm::moveWidget,
             onRemoveWidget = vm::removeWidget,
             onSelectWallpaper = vm::cycleWallpaper,
+            onToggleLargeIcons = vm::toggleLargeIconsMode,
             onOpenDefaultLauncherPicker = vm::openDefaultLauncherPicker,
             onEnterEditMode = { vm.toggleEditMode(true) },
             onResetLayout = vm::resetLauncherLayout,
             onToggleNoteTask = vm::toggleNoteTask,
             onAddNoteTask = vm::addNoteTask,
             onDeleteNoteTask = vm::deleteNoteTask,
-            onOpenAppLibrary = { vm.openOverlay(ActiveOverlay.APP_LIBRARY) }
+            onOpenAppLibrary = { vm.openOverlay(ActiveOverlay.APP_LIBRARY) },
+            onOpenPlayStoreForApp = vm::openPlayStoreForApp,
+            onOpenAppLinkPicker = vm::openAppLinkPicker,
+            onOpenBuiltInPreview = vm::openBuiltInPreviewForApp,
+            onLinkAppToPackage = vm::linkAppToPackage
         )
     }
 }

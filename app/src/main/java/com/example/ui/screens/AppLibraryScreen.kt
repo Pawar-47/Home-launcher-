@@ -59,7 +59,7 @@ import com.example.data.IconStyle
 import com.example.data.LauncherApp
 import com.example.ui.LauncherUiState
 import com.example.ui.components.HomeIndicatorBar
-import com.example.ui.components.LauncherStatusBar
+import com.example.ui.components.LauncherActionBar
 import com.example.ui.icons.PadAppIcon
 import com.example.ui.theme.FrostWhiteBorderSubtle
 import com.example.ui.theme.FrostWhiteFolder
@@ -77,6 +77,7 @@ fun AppLibraryScreen(
     onAddAppToHome: (LauncherApp) -> Unit,
     onOpenControlCenter: () -> Unit,
     onOpenSwitcher: () -> Unit,
+    onOpenLauncherSettings: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -126,15 +127,15 @@ fun AppLibraryScreen(
                 .windowInsetsPadding(WindowInsets.navigationBars),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            LauncherStatusBar(
-                timeInfo = state.timeInfo,
-                batteryPercent = state.batteryPercent,
-                wifiEnabled = state.controlCenter.wifiEnabled,
+            LauncherActionBar(
                 isEditMode = false,
+                largeIconsMode = false,
                 showEditActions = false,
                 onControlCenterTap = onOpenControlCenter,
                 onSwitcherTap = onOpenSwitcher,
+                onSettingsTap = onOpenLauncherSettings,
                 onAddWidgetTap = {},
+                onToggleLargeIcons = {},
                 onDoneEditTap = {}
             )
 
@@ -245,9 +246,9 @@ fun AppLibraryScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(start = if (isWide) 42.dp else 20.dp, end = if (isWide) 52.dp else 36.dp),
+                            .padding(start = if (isWide) 42.dp else 16.dp, end = if (isWide) 50.dp else 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(if (isWide) 20.dp else 16.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isWide) 18.dp else 12.dp)
                     ) {
                         val categories = AppCategory.entries
                         categories.chunked(folderColumns).forEach { rowCats ->
@@ -333,25 +334,25 @@ private fun CategoryFolderCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(26.dp))
                 .background(FrostWhiteFolder)
-                .border(1.dp, FrostWhiteBorderSubtle, RoundedCornerShape(28.dp))
+                .border(1.dp, FrostWhiteBorderSubtle, RoundedCornerShape(26.dp))
                 .clickable(onClick = onCategoryTap)
-                .padding(14.dp)
+                .padding(11.dp)
                 .testTag("library_folder_${category.name.lowercase()}"),
             contentAlignment = Alignment.Center
         ) {
             val topFour = apps.take(4)
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 for (r in 0..1) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         for (c in 0..1) {

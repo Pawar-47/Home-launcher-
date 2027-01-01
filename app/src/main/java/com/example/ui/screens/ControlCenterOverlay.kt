@@ -9,10 +9,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +22,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +69,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ControlCenterState
-import com.example.ui.components.BatteryPillIcon
 import com.example.ui.theme.AirplaneOrange
 import com.example.ui.theme.CellularGreen
 import com.example.ui.theme.ControlTileDark
@@ -96,7 +99,7 @@ fun ControlCenterOverlay(
 ) {
     BackHandler { onDismiss() }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0x660B1120))
@@ -105,32 +108,20 @@ fun ControlCenterOverlay(
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onDismiss
             )
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 24.dp, vertical = 14.dp)
+            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag("control_center_overlay")
     ) {
-        // Top-right battery indicator
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = "$batteryPercent%",
-                color = Color.White,
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp
-            )
-            BatteryPillIcon(percent = batteryPercent)
-        }
+        val isCompact = maxWidth < 400.dp
+        val ccBtnSize = if (isCompact) 48.dp else 54.dp
 
-        // Right-aligned Control Center cluster (exact layout matching screenshot)
+        // Right-aligned Control Center cluster (responsive width prevents overflow on phones!)
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 34.dp)
-                .width(368.dp)
+                .padding(top = 8.dp)
+                .widthIn(max = 368.dp)
+                .fillMaxWidth()
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
@@ -142,7 +133,7 @@ fun ControlCenterOverlay(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(158.dp),
+                    .height(if (isCompact) 144.dp else 158.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // 2x2 Connectivity Tile
@@ -153,7 +144,7 @@ fun ControlCenterOverlay(
                         .clip(RoundedCornerShape(26.dp))
                         .background(ControlTileDark)
                         .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(26.dp))
-                        .padding(14.dp)
+                        .padding(if (isCompact) 12.dp else 14.dp)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -168,6 +159,7 @@ fun ControlCenterOverlay(
                                 contentDescription = "Airplane mode",
                                 active = state.airplaneMode,
                                 activeColor = AirplaneOrange,
+                                buttonSize = ccBtnSize,
                                 onClick = onToggleAirplane,
                                 testTag = "cc_airplane"
                             )
@@ -176,6 +168,7 @@ fun ControlCenterOverlay(
                                 contentDescription = "Cellular data",
                                 active = state.cellularData,
                                 activeColor = if (state.cellularData) SystemBlue else CellularGreen,
+                                buttonSize = ccBtnSize,
                                 onClick = onToggleCellular,
                                 testTag = "cc_cellular"
                             )
@@ -189,6 +182,7 @@ fun ControlCenterOverlay(
                                 contentDescription = "Wi-Fi",
                                 active = state.wifiEnabled,
                                 activeColor = SystemBlue,
+                                buttonSize = ccBtnSize,
                                 onClick = onToggleWifi,
                                 testTag = "cc_wifi"
                             )
@@ -197,6 +191,7 @@ fun ControlCenterOverlay(
                                 contentDescription = "Bluetooth",
                                 active = state.bluetoothEnabled,
                                 activeColor = SystemBlue,
+                                buttonSize = ccBtnSize,
                                 onClick = onToggleBluetooth,
                                 testTag = "cc_bluetooth"
                             )
@@ -363,12 +358,13 @@ private fun ConnectivityCircleButton(
     contentDescription: String,
     active: Boolean,
     activeColor: Color,
+    buttonSize: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
     testTag: String
 ) {
     Box(
         modifier = Modifier
-            .size(54.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(if (active) activeColor else Color(0x4DFFFFFF))
             .clickable(onClick = onClick)

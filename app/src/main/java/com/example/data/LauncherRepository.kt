@@ -30,7 +30,8 @@ class LauncherRepository(private val context: Context) {
                 title = it.title,
                 subtitle = it.subtitle,
                 meta = it.meta,
-                photoIndex = it.photoIndex
+                photoIndex = it.photoIndex,
+                size = runCatching { WidgetSize.valueOf(it.size) }.getOrDefault(WidgetSize.SMALL)
             )
         }
     }
@@ -47,14 +48,14 @@ class LauncherRepository(private val context: Context) {
         if (widgetDao.count() == 0) {
             widgetDao.upsertAll(
                 DefaultCatalog.defaultWidgets.map {
-                    WidgetEntity(it.id, it.type.name, it.sortOrder, it.title, it.subtitle, it.meta, it.photoIndex)
+                    WidgetEntity(it.id, it.type.name, it.sortOrder, it.title, it.subtitle, it.meta, it.photoIndex, it.size.name)
                 }
             )
         }
         if (layoutDao.count() == 0) {
             layoutDao.upsertAll(
                 DefaultCatalog.defaultApps.map {
-                    HomeAppLayoutEntity(it.id, it.homePage, it.homeOrder, it.dockOrder)
+                    HomeAppLayoutEntity(it.id, it.homePage, it.homeOrder, it.dockOrder, it.linkedPackage)
                 }
             )
         }
@@ -76,7 +77,8 @@ class LauncherRepository(private val context: Context) {
                 title = widget.title,
                 subtitle = widget.subtitle,
                 meta = widget.meta,
-                photoIndex = widget.photoIndex
+                photoIndex = widget.photoIndex,
+                size = widget.size.name
             )
         )
     }
@@ -84,7 +86,7 @@ class LauncherRepository(private val context: Context) {
     suspend fun saveWidgets(widgets: List<WidgetItem>) {
         widgetDao.upsertAll(
             widgets.mapIndexed { idx, it ->
-                WidgetEntity(it.id, it.type.name, idx, it.title, it.subtitle, it.meta, it.photoIndex)
+                WidgetEntity(it.id, it.type.name, idx, it.title, it.subtitle, it.meta, it.photoIndex, it.size.name)
             }
         )
     }
@@ -104,12 +106,12 @@ class LauncherRepository(private val context: Context) {
     suspend fun resetDefaults() {
         widgetDao.upsertAll(
             DefaultCatalog.defaultWidgets.map {
-                WidgetEntity(it.id, it.type.name, it.sortOrder, it.title, it.subtitle, it.meta, it.photoIndex)
+                WidgetEntity(it.id, it.type.name, it.sortOrder, it.title, it.subtitle, it.meta, it.photoIndex, it.size.name)
             }
         )
         layoutDao.upsertAll(
             DefaultCatalog.defaultApps.map {
-                HomeAppLayoutEntity(it.id, it.homePage, it.homeOrder, it.dockOrder)
+                HomeAppLayoutEntity(it.id, it.homePage, it.homeOrder, it.dockOrder, null)
             }
         )
     }
@@ -139,7 +141,6 @@ class LauncherRepository(private val context: Context) {
                 .filter { it.activityInfo.packageName != selfPkg }
                 .distinctBy { it.activityInfo.packageName }
                 .sortedBy { it.loadLabel(pm).toString().lowercase() }
-                .take(40)
                 .map { resolveInfo ->
                     val pkg = resolveInfo.activityInfo.packageName
                     val label = resolveInfo.loadLabel(pm).toString()
@@ -149,6 +150,9 @@ class LauncherRepository(private val context: Context) {
                         iconStyle = IconStyle.ANDROID_APP,
                         category = categorizePackage(pkg, label),
                         packageName = pkg,
+                        linkedPackage = pkg,
+                        resolvedAppLabel = label,
+                        isLinkedToDeviceApp = true,
                         drawableIcon = runCatching { resolveInfo.loadIcon(pm) }.getOrNull(),
                         homePage = -1,
                         homeOrder = 999
@@ -157,15 +161,39 @@ class LauncherRepository(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    fun resolveAppTarget(app: LauncherApp, installedApps: List<LauncherApp>): ResolvedAppTarget {
+        return AppPackageResolver.resolve(context, app, installedApps)
+    }
+
+    fun launchResolvedApp(app: LauncherApp, installedApps: List<LauncherApp>): Boolean {
+        val target = resolveAppTarget(app, installedApps)
+        if (target.packageName != null && launchExternalPackage(target.packageName)) {
+            return true
+        }
+        val fallbackIntent = AppPackageResolver.buildFallbackSystemIntent(app.id)
+        if (fallbackIntent != null) {
+            fallbackIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val launched = runCatching { context.startActivity(fallbackIntent); true }.getOrDefault(false)
+            if (launched) return true
+        }
+        return false
+    }
+
+    fun openPlayStoreForApp(app: LauncherApp, installedApps: List<LauncherApp>): Boolean {
+        val target = resolveAppTarget(app, installedApps)
+        val pkg = target.playStorePackage ?: return false
+        return AppPackageResolver.openPlayStoreListing(context, pkg)
+    }
+
     private fun categorizePackage(pkg: String, label: String): AppCategory {
         val key = "$pkg $label".lowercase()
         return when {
-            listOf("game", "play", "craft", "race", "clash", "pubg").any { it in key } -> AppCategory.GAMES
+            listOf("game", "play", "craft", "race", "clash", "pubg", "diving").any { it in key } -> AppCategory.GAMES
             listOf("chat", "whats", "insta", "snap", "twitter", "telegram", "social", "discord").any { it in key } -> AppCategory.SOCIAL
             listOf("youtube", "netflix", "spotify", "music", "video", "disney", "media", "vlc").any { it in key } -> AppCategory.ENTERTAINMENT
-            listOf("photo", "camera", "draw", "edit", "studio", "canvas", "gallery").any { it in key } -> AppCategory.CREATIVITY
-            listOf("note", "docs", "sheet", "mail", "gmail", "calendar", "drive", "file", "office").any { it in key } -> AppCategory.PRODUCTIVITY
-            listOf("setting", "clock", "calc", "map", "browser", "chrome", "tool", "weather").any { it in key } -> AppCategory.UTILITIES
+            listOf("photo", "camera", "draw", "edit", "studio", "canvas", "gallery", "record").any { it in key } -> AppCategory.CREATIVITY
+            listOf("note", "docs", "sheet", "mail", "gmail", "calendar", "drive", "file", "office", "keep").any { it in key } -> AppCategory.PRODUCTIVITY
+            listOf("setting", "clock", "calc", "map", "browser", "chrome", "firefox", "tool", "weather", "fx").any { it in key } -> AppCategory.UTILITIES
             else -> AppCategory.OTHER
         }
     }

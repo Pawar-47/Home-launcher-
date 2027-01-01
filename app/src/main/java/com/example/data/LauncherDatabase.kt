@@ -20,7 +20,8 @@ data class WidgetEntity(
     val title: String,
     val subtitle: String,
     val meta: String,
-    val photoIndex: Int
+    val photoIndex: Int,
+    val size: String = WidgetSize.SMALL.name
 )
 
 @Entity(tableName = "home_app_layout")
@@ -28,7 +29,8 @@ data class HomeAppLayoutEntity(
     @PrimaryKey val appId: String,
     val homePage: Int,
     val homeOrder: Int,
-    val dockOrder: Int
+    val dockOrder: Int,
+    val linkedPackage: String? = null
 )
 
 @Entity(tableName = "note_tasks")
@@ -91,7 +93,7 @@ interface NoteTaskDao {
 
 @Database(
     entities = [WidgetEntity::class, HomeAppLayoutEntity::class, NoteTaskEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {

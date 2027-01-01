@@ -7,24 +7,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewCarousel
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,60 +40,40 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.LauncherApp
-import com.example.ui.LauncherTimeInfo
 import com.example.ui.icons.PadAppIcon
-import com.example.ui.theme.DockDivider
 import com.example.ui.theme.FrostWhiteBorder
 import com.example.ui.theme.FrostWhiteDock
 import com.example.ui.theme.InterFontFamily
 
+/**
+ * Clean launcher top bar with NO duplicate clock, date, Wi-Fi, or battery%
+ * (Android's native system status bar handles those above us!).
+ */
 @Composable
-fun LauncherStatusBar(
-    timeInfo: LauncherTimeInfo,
-    batteryPercent: Int,
-    wifiEnabled: Boolean,
+fun LauncherActionBar(
     isEditMode: Boolean,
+    largeIconsMode: Boolean,
     showEditActions: Boolean,
     onControlCenterTap: () -> Unit,
     onSwitcherTap: () -> Unit,
+    onSettingsTap: () -> Unit,
     onAddWidgetTap: () -> Unit,
+    onToggleLargeIcons: () -> Unit,
     onDoneEditTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 20.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .windowInsetsPadding(topInsets)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: Time & Date (exact screenshot styling)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = timeInfo.clockText,
-                color = Color.White,
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp
-            )
-            Text(
-                text = timeInfo.dateShort,
-                color = Color.White.copy(alpha = 0.92f),
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.sp
-            )
-        }
-
-        // Right: Edit actions OR Wi-Fi + Battery % + Switcher shortcut (tap opens Control Center)
         if (isEditMode && showEditActions) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -103,7 +86,7 @@ fun LauncherStatusBar(
                     modifier = Modifier.testTag("add_widget_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = "Add Widget", tint = Color.White, modifier = Modifier.size(16.dp))
@@ -112,9 +95,23 @@ fun LauncherStatusBar(
                     }
                 }
                 Surface(
+                    onClick = onToggleLargeIcons,
+                    shape = CircleShape,
+                    color = if (largeIconsMode) Color(0xF0FFFFFF) else Color(0x55FFFFFF),
+                    modifier = Modifier.testTag("toggle_large_icons_button")
+                ) {
+                    Text(
+                        text = if (largeIconsMode) "Large" else "Standard",
+                        color = if (largeIconsMode) Color(0xFF141821) else Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+                Surface(
                     onClick = onDoneEditTap,
                     shape = CircleShape,
-                    color = Color(0xF0FFFFFF),
+                    color = Color(0xF5FFFFFF),
                     modifier = Modifier.testTag("done_edit_button")
                 ) {
                     Text(
@@ -122,93 +119,70 @@ fun LauncherStatusBar(
                         color = Color(0xFF141821),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                     )
                 }
             }
         } else {
+            // Subtle translucent pill housing ONLY launcher action shortcuts (no duplicate system status info!)
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0x380F172A))
+                    .border(0.8.dp, Color(0x38FFFFFF), CircleShape)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Subtle quick button to open App Switcher / Multitasking
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable(onClick = onSettingsTap)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("open_launcher_settings_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Launcher Settings",
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .clickable(onClick = onSwitcherTap)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                         .testTag("open_switcher_button"),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ViewCarousel,
                         contentDescription = "Open Multitasking App Switcher",
-                        tint = Color.White.copy(alpha = 0.88f),
+                        tint = Color.White.copy(alpha = 0.9f),
                         modifier = Modifier.size(18.dp)
                     )
                 }
-
-                // Tapping status cluster opens Control Center (mimics swipe-down from top right)
-                Row(
+                Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .clickable(onClick = onControlCenterTap)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                         .testTag("open_control_center_button"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Wifi,
-                        contentDescription = "Control Center",
-                        tint = if (wifiEnabled) Color.White else Color.White.copy(alpha = 0.4f),
-                        modifier = Modifier.size(16.dp)
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Open Control Center",
+                        tint = Color.White.copy(alpha = 0.95f),
+                        modifier = Modifier.size(18.dp)
                     )
-                    Text(
-                        text = "$batteryPercent%",
-                        color = Color.White,
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp
-                    )
-                    BatteryPillIcon(percent = batteryPercent)
                 }
             }
         }
-    }
-}
-
-@Composable
-fun BatteryPillIcon(percent: Int, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .width(24.dp)
-                .height(12.dp)
-                .border(1.2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(3.5.dp))
-                .padding(1.8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth((percent / 100f).coerceIn(0.08f, 1f))
-                    .height(8.4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White)
-            )
-        }
-        Spacer(Modifier.width(1.5.dp))
-        Box(
-            modifier = Modifier
-                .width(2.dp)
-                .height(5.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(Color.White.copy(alpha = 0.7f))
-        )
     }
 }
 
@@ -256,7 +230,6 @@ fun PageIndicatorDots(
 @Composable
 fun FloatingFrostedDock(
     dockApps: List<LauncherApp>,
-    iconSize: Dp,
     calendarDay: String,
     calendarWeekday: String,
     swapSourceAppId: String?,
@@ -265,12 +238,20 @@ fun FloatingFrostedDock(
     modifier: Modifier = Modifier
 ) {
     val dockShape = RoundedCornerShape(30.dp)
-    Box(
+    BoxWithConstraints(
         modifier = modifier
+            .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
+        val count = dockApps.size.coerceAtLeast(1)
+        val isWide = maxWidth >= 600.dp
+        val spacing = if (isWide) 14.dp else 8.dp
+        val innerPadH = if (isWide) 16.dp else 10.dp
+        val computedIcon = ((maxWidth - innerPadH * 2 - spacing * (count - 1)) / count)
+        val iconSize = if (isWide) minOf(computedIcon, 56.dp) else minOf(computedIcon, 48.dp)
+
         Row(
             modifier = Modifier
                 .shadow(
@@ -282,15 +263,16 @@ fun FloatingFrostedDock(
                 .clip(dockShape)
                 .background(FrostWhiteDock)
                 .border(1.dp, FrostWhiteBorder, dockShape)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = innerPadH, vertical = if (isWide) 10.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
             verticalAlignment = Alignment.CenterVertically
         ) {
             dockApps.forEach { app ->
                 val isSwapSrc = swapSourceAppId == app.id
                 Box(
                     modifier = Modifier
-                        .size(iconSize.coerceAtLeast(48.dp))
+                        .minimumInteractiveComponentSize()
+                        .size(iconSize)
                         .clip(RoundedCornerShape(percent = 23))
                         .then(
                             if (isSwapSrc) Modifier.border(2.5.dp, Color.White, RoundedCornerShape(percent = 23))

@@ -20,19 +20,25 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -54,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -61,9 +68,11 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ActiveMiniApp
 import com.example.data.DefaultCatalog
+import com.example.data.LauncherApp
 import com.example.data.NoteTask
 import com.example.data.WallpaperOption
 import com.example.data.WidgetItem
+import com.example.data.WidgetSize
 import com.example.data.WidgetType
 import com.example.ui.LauncherUiState
 import com.example.ui.components.photoWidgetDrawables
@@ -84,17 +93,23 @@ import com.example.ui.theme.WeatherBlueTop
 fun MiniAppHostDialog(
     state: LauncherUiState,
     onDismiss: () -> Unit,
-    onAddWidget: (WidgetType) -> Unit,
+    onAddWidget: (WidgetType, WidgetSize) -> Unit,
     onUpdateWidget: (WidgetItem) -> Unit,
+    onMoveWidget: (String, Int) -> Unit,
     onRemoveWidget: (String) -> Unit,
     onSelectWallpaper: (WallpaperOption) -> Unit,
+    onToggleLargeIcons: () -> Unit,
     onOpenDefaultLauncherPicker: () -> Unit,
     onEnterEditMode: () -> Unit,
     onResetLayout: () -> Unit,
     onToggleNoteTask: (NoteTask) -> Unit,
     onAddNoteTask: (String) -> Unit,
     onDeleteNoteTask: (Long) -> Unit,
-    onOpenAppLibrary: () -> Unit
+    onOpenAppLibrary: () -> Unit,
+    onOpenPlayStoreForApp: (LauncherApp) -> Unit,
+    onOpenAppLinkPicker: (LauncherApp) -> Unit,
+    onOpenBuiltInPreview: (LauncherApp) -> Unit,
+    onLinkAppToPackage: (LauncherApp, String?) -> Unit
 ) {
     if (state.activeMiniApp == ActiveMiniApp.NONE) return
 
@@ -104,12 +119,49 @@ fun MiniAppHostDialog(
             ActiveMiniApp.WIDGET_EDITOR -> {
                 val widget = state.selectedWidget
                 if (widget != null) {
-                    WidgetEditorContent(widget, onUpdateWidget, onRemoveWidget, onDismiss)
+                    val idx = state.widgets.indexOfFirst { it.id == widget.id }
+                    WidgetEditorContent(
+                        widget = widget,
+                        canMovePrev = idx > 0,
+                        canMoveNext = idx in 0 until state.widgets.lastIndex,
+                        onUpdateWidget = onUpdateWidget,
+                        onMovePrev = { onMoveWidget(widget.id, -1) },
+                        onMoveNext = { onMoveWidget(widget.id, 1) },
+                        onRemoveWidget = onRemoveWidget,
+                        onDismiss = onDismiss
+                    )
+                }
+            }
+            ActiveMiniApp.APP_NOT_INSTALLED -> {
+                val app = state.selectedApp
+                if (app != null) {
+                    AppNotInstalledContent(
+                        app = app,
+                        calendarDay = state.timeInfo.dayOfMonth,
+                        calendarWeekday = state.timeInfo.weekdayShort,
+                        onInstall = { onOpenPlayStoreForApp(app) },
+                        onLinkApp = { onOpenAppLinkPicker(app) },
+                        onOpenPreview = { onOpenBuiltInPreview(app) },
+                        onDismiss = onDismiss
+                    )
+                }
+            }
+            ActiveMiniApp.APP_LINK_PICKER -> {
+                val app = state.selectedApp
+                if (app != null) {
+                    AppLinkPickerContent(
+                        targetApp = app,
+                        installedApps = state.installedApps,
+                        onSelectPackage = { pkg -> onLinkAppToPackage(app, pkg) },
+                        onDismiss = onDismiss
+                    )
                 }
             }
             ActiveMiniApp.SETTINGS -> SettingsModalContent(
                 currentWallpaper = state.wallpaper,
+                largeIconsMode = state.largeIconsMode,
                 onSelectWallpaper = onSelectWallpaper,
+                onToggleLargeIcons = onToggleLargeIcons,
                 onOpenDefaultLauncherPicker = onOpenDefaultLauncherPicker,
                 onEnterEditMode = {
                     onDismiss()
@@ -175,7 +227,10 @@ private fun ModalFrame(
                     color = titleColor,
                     fontFamily = PlusJakartaSansFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp
+                    fontSize = 20.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = titleColor)
@@ -189,31 +244,64 @@ private fun ModalFrame(
 
 @Composable
 private fun WidgetPickerContent(
-    onAddWidget: (WidgetType) -> Unit,
+    onAddWidget: (WidgetType, WidgetSize) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var chosenSize by remember { mutableStateOf(WidgetSize.SMALL) }
     ModalFrame(title = "Add Widget", onDismiss = onDismiss) {
-        LazyColumn(
-            modifier = Modifier.height(340.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(WidgetType.entries) { type ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0x28FFFFFF))
-                        .clickable { onAddWidget(type) }
-                        .padding(14.dp)
-                        .testTag("pick_widget_${type.name.lowercase()}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(type.displayName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        Text(type.description, color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Size picker pill (Small / Medium / Large)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x22FFFFFF))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                WidgetSize.entries.forEach { sz ->
+                    val label = when (sz) {
+                        WidgetSize.SMALL -> "Small"
+                        WidgetSize.MEDIUM -> "Medium"
+                        WidgetSize.LARGE -> "Large"
                     }
-                    Icon(Icons.Rounded.Add, contentDescription = "Add", tint = Color.White)
+                    val selected = sz == chosenSize
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) SystemBlue else Color.Transparent)
+                            .clickable { chosenSize = sz }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.height(300.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(WidgetType.entries) { type ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0x28FFFFFF))
+                            .clickable { onAddWidget(type, chosenSize) }
+                            .padding(14.dp)
+                            .testTag("pick_widget_${type.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(type.displayName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(type.description, color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+                        }
+                        Icon(Icons.Rounded.Add, contentDescription = "Add", tint = Color.White)
+                    }
                 }
             }
         }
@@ -223,17 +311,78 @@ private fun WidgetPickerContent(
 @Composable
 private fun WidgetEditorContent(
     widget: WidgetItem,
+    canMovePrev: Boolean,
+    canMoveNext: Boolean,
     onUpdateWidget: (WidgetItem) -> Unit,
+    onMovePrev: () -> Unit,
+    onMoveNext: () -> Unit,
     onRemoveWidget: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var title by remember(widget.id) { mutableStateOf(widget.title) }
     var subtitle by remember(widget.id) { mutableStateOf(widget.subtitle) }
+    var selectedSize by remember(widget.id) { mutableStateOf(widget.size) }
 
     ModalFrame(title = "Customize ${widget.type.displayName}", onDismiss = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Widget Size", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x22FFFFFF))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                WidgetSize.entries.forEach { sz ->
+                    val label = when (sz) {
+                        WidgetSize.SMALL -> "Small"
+                        WidgetSize.MEDIUM -> "Medium"
+                        WidgetSize.LARGE -> "Large"
+                    }
+                    val active = sz == selectedSize
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) SystemBlue else Color.Transparent)
+                            .clickable {
+                                selectedSize = sz
+                                onUpdateWidget(widget.copy(title = title, subtitle = subtitle, size = sz))
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            // Position controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onMovePrev,
+                    enabled = canMovePrev,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("Move Earlier", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = onMoveNext,
+                    enabled = canMoveNext,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Move Later", fontSize = 12.sp)
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            }
+
             if (widget.type == WidgetType.WEATHER) {
-                Text("Select City Preset", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                Text("City Preset", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
                 DefaultCatalog.weatherPresets.forEach { (city, cond, meta) ->
                     Row(
                         modifier = Modifier
@@ -241,7 +390,7 @@ private fun WidgetEditorContent(
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (title == city) SystemBlue else Color(0x22FFFFFF))
                             .clickable {
-                                onUpdateWidget(widget.copy(title = city, subtitle = cond, meta = meta))
+                                onUpdateWidget(widget.copy(title = city, subtitle = cond, meta = meta, size = selectedSize))
                             }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -272,7 +421,7 @@ private fun WidgetEditorContent(
                                     RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
-                                    onUpdateWidget(widget.copy(photoIndex = idx, subtitle = labels[idx]))
+                                    onUpdateWidget(widget.copy(photoIndex = idx, subtitle = labels[idx], size = selectedSize))
                                 }
                         )
                     }
@@ -305,7 +454,7 @@ private fun WidgetEditorContent(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
-                    onClick = { onUpdateWidget(widget.copy(title = title, subtitle = subtitle)) },
+                    onClick = { onUpdateWidget(widget.copy(title = title, subtitle = subtitle, size = selectedSize)) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = SystemBlue)
                 ) {
@@ -313,7 +462,6 @@ private fun WidgetEditorContent(
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
             TextButton(
                 onClick = { onRemoveWidget(widget.id) },
                 modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -327,16 +475,163 @@ private fun WidgetEditorContent(
 }
 
 @Composable
+private fun AppNotInstalledContent(
+    app: LauncherApp,
+    calendarDay: String,
+    calendarWeekday: String,
+    onInstall: () -> Unit,
+    onLinkApp: () -> Unit,
+    onOpenPreview: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalFrame(title = app.label, onDismiss = onDismiss) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            PadAppIcon(
+                style = app.iconStyle,
+                size = 72.dp,
+                drawableIcon = app.drawableIcon,
+                calendarDay = calendarDay,
+                calendarWeekday = calendarWeekday,
+                modifier = Modifier.size(72.dp)
+            )
+            Text(
+                text = "${app.label} wasn't found automatically on this device. Install it from Play Store or link this icon to any installed app.",
+                color = Color.White.copy(alpha = 0.8f),
+                fontSize = 13.sp
+            )
+            Button(
+                onClick = onLinkApp,
+                colors = ButtonDefaults.buttonColors(containerColor = SystemBlue),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Link to Installed App", color = Color.White)
+            }
+            OutlinedButton(
+                onClick = onInstall,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Shop, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+                Spacer(Modifier.width(8.dp))
+                Text("Open in Play Store", color = Color.White)
+            }
+            TextButton(onClick = onOpenPreview) {
+                Text("Open Built-in Preview", color = Color.White.copy(alpha = 0.82f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppLinkPickerContent(
+    targetApp: LauncherApp,
+    installedApps: List<LauncherApp>,
+    onSelectPackage: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(installedApps, query) {
+        if (query.isBlank()) installedApps
+        else installedApps.filter {
+            it.label.contains(query, ignoreCase = true) ||
+                (it.packageName?.contains(query, ignoreCase = true) == true)
+        }
+    }
+
+    ModalFrame(title = "Link ${targetApp.label}", onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (targetApp.resolvedAppLabel != null) {
+                Text(
+                    text = "Currently linked: ${targetApp.resolvedAppLabel}",
+                    color = Color(0xFF86EFAC),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Filter installed apps…", color = Color.White.copy(alpha = 0.6f)) },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = SystemBlue,
+                    unfocusedBorderColor = Color(0x55FFFFFF)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (filtered.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("No installed apps match.", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.height(260.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filtered, key = { it.id }) { installed ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (targetApp.linkedPackage == installed.packageName) SystemBlue.copy(alpha = 0.45f)
+                                    else Color(0x1EFFFFFF)
+                                )
+                                .clickable { onSelectPackage(installed.packageName) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PadAppIcon(
+                                style = installed.iconStyle,
+                                size = 36.dp,
+                                drawableIcon = installed.drawableIcon,
+                                showShadow = false,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(installed.label, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(installed.packageName.orEmpty(), color = Color.White.copy(alpha = 0.58f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+
+            TextButton(
+                onClick = { onSelectPackage(null) },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Text("Reset to Auto-Detect", color = Color.White.copy(alpha = 0.8f))
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsModalContent(
     currentWallpaper: WallpaperOption,
+    largeIconsMode: Boolean,
     onSelectWallpaper: (WallpaperOption) -> Unit,
+    onToggleLargeIcons: () -> Unit,
     onOpenDefaultLauncherPicker: () -> Unit,
     onEnterEditMode: () -> Unit,
     onResetLayout: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    ModalFrame(title = "Launcher Settings", onDismiss = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    ModalFrame(title = "PadHome Settings", onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Wallpaper", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WallpaperOption.entries.forEach { option ->
@@ -366,9 +661,10 @@ private fun SettingsModalContent(
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
+            SettingsRowButton(Icons.Rounded.Apps, if (largeIconsMode) "Icon Size: Large (No Labels)" else "Icon Size: Standard (With Labels)", onToggleLargeIcons)
             SettingsRowButton(Icons.Rounded.Home, "Set as Default Launcher", onOpenDefaultLauncherPicker)
-            SettingsRowButton(Icons.Rounded.Edit, "Customize Home Layout & Widgets", onEnterEditMode)
+            SettingsRowButton(Icons.Rounded.Edit, "Edit Widgets & Link Apps", onEnterEditMode)
             SettingsRowButton(Icons.Rounded.Refresh, "Restore Default Icons & Widgets", onResetLayout)
         }
     }
@@ -386,7 +682,7 @@ private fun SettingsRowButton(
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0x28FFFFFF))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -454,7 +750,7 @@ private fun NotesModalContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = if (task.isDone) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                            imageVector = if (task.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                             contentDescription = null,
                             tint = if (task.isDone) Color(0xFFFF9F0A) else InkMuted
                         )

@@ -71,6 +71,9 @@ data class LauncherApp(
     val iconStyle: IconStyle,
     val category: AppCategory,
     val packageName: String? = null,
+    val linkedPackage: String? = null,
+    val resolvedAppLabel: String? = null,
+    val isLinkedToDeviceApp: Boolean = false,
     val drawableIcon: Drawable? = null,
     val homePage: Int = -1,
     val homeOrder: Int = 999,
@@ -78,13 +81,25 @@ data class LauncherApp(
 )
 
 enum class WidgetType(val displayName: String, val description: String) {
-    ANALOG_CLOCK("Clock", "Minimalist analog timepiece"),
-    WEATHER("Weather", "Live-styled forecast tile"),
-    CALENDAR("Calendar", "Today's date & agenda"),
+    ANALOG_CLOCK("Clock", "Analog dial & world time"),
+    WEATHER("Weather", "Forecast & temperature"),
+    CALENDAR("Calendar", "Date, agenda & month"),
     PHOTOS("Photos", "Featured scenic gallery"),
     BATTERY("Battery", "Power & device status"),
     QUICK_NOTES("Notes", "Pinned ideas checklist"),
     REMINDERS("Reminders", "Today's quick tasks")
+}
+
+enum class WidgetSize(val shortLabel: String, val colSpan: Int, val rowUnits: Int) {
+    SMALL("S", 1, 1),
+    MEDIUM("M", 2, 1),
+    LARGE("L", 2, 2);
+
+    fun next(): WidgetSize = when (this) {
+        SMALL -> MEDIUM
+        MEDIUM -> LARGE
+        LARGE -> SMALL
+    }
 }
 
 data class WidgetItem(
@@ -94,7 +109,8 @@ data class WidgetItem(
     val title: String,
     val subtitle: String,
     val meta: String,
-    val photoIndex: Int = 0
+    val photoIndex: Int = 0,
+    val size: WidgetSize = WidgetSize.SMALL
 )
 
 data class NoteTask(
@@ -162,5 +178,7 @@ enum class ActiveMiniApp {
     MUSIC,
     WIDGET_PICKER,
     WIDGET_EDITOR,
+    APP_LINK_PICKER,
+    APP_NOT_INSTALLED,
     APP_INFO
 }
