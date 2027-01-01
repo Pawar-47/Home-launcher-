@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">PadHome</string>
+    <string name="search_apps_hint">Search Apps</string>
+    <string name="no_more_events_today">No more events today</string>
+    <string name="not_playing">Not Playing</string>
+    <string name="close_all">Close All</string>
+    <string name="ideas_title">Ideas</string>
+    <string name="explore_the_world">Explore\nthe World</string>
+    <string name="done_editing">Done</string>
+    <string name="add_widget">Add Widget</string>
+    <string name="app_library_title">App Library</string>
+    <string name="control_center_title">Control Center</string>
+    <string name="app_switcher_title">App Switcher</string>
+    <string name="home_screen_title">Home Screen</string>
+    <string name="set_default_launcher">Set as Default Launcher</string>
+    <string name="no_recent_apps">No Recent Apps</string>
+    <string name="back_to_home">Return Home</string>
+    <string name="weather_city_default">Islamabad</string>
+    <string name="weather_condition_default">Mostly Sunny</string>
+    <string name="weather_high_low_default">H:32° L:18°</string>
+    <string name="category_suggestions">Suggestions</string>
+    <string name="category_productivity">Productivity</string>
+    <string name="category_creativity">Creativity</string>
+    <string name="category_entertainment">Entertainment</string>
+    <string name="category_social">Social</string>
+    <string name="category_utilities">Utilities</string>
+    <string name="category_games">Games</string>
+    <string name="category_other">Other</string>
+</resources>
